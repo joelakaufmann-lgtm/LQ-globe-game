@@ -1,0 +1,38 @@
+{
+  "$schema": "https://example.invalid/lqai-plugin-0.1-draft.json",
+  "schemaNote": "PROPOSED manifest format. The LQAI Spire has no published cabinet spec as of 2026-07-16; this file follows the cartridge contract used by Depo Doom.",
+  "id": "lq-globe-game",
+  "name": "LQ Globe",
+  "version": "28.0.0",
+  "type": "arcade-minigame",
+  "entry": "index.html?arcade=1",
+  "homepage": "https://github.com/joelakaufmann-lgtm/LQ-globe-game",
+  "author": "Joel A. Kaufmann",
+  "license": "Apache-2.0",
+  "description": "A retro-CRT signal hunt across the Legal Quants world. Discover community nodes and meetup signals, inspect global infrastructure, and complete the directory.",
+  "display": {
+    "aspectRatio": "16:9",
+    "minWidth": 640,
+    "minHeight": 480,
+    "scales": true,
+    "orientation": "landscape"
+  },
+  "input": ["mouse", "touch", "keyboard"],
+  "audio": { "used": false, "requiresUserGesture": false, "mutable": true },
+  "runtime": {
+    "selfContained": true,
+    "externalRequests": "none in arcade mode; optional standalone live feeds are disabled by ?arcade=1",
+    "storage": "optional-localStorage (graceful fallback to memory)",
+    "iframeSandbox": "allow-scripts allow-same-origin (same-origin enables persistent discovery progress)"
+  },
+  "messages": {
+    "protocol": "window.postMessage, JSON objects with source: 'lq-globe-game'",
+    "outbound": [
+      { "type": "lq-globe-game:ready", "when": "globe booted and interactive", "payload": "{ version, arcadeMode }" }
+    ],
+    "inbound": [
+      { "type": "lqai:init", "effect": "optional; may carry { playerName } to display in the HUD" },
+      { "type": "lqai:mute", "effect": "force-mute any locally supplied audio" }
+    ]
+  }
+}

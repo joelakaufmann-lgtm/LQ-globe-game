@@ -4,12 +4,44 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>WHERE IN THE WORLD ARE THE LEGALQUANTS?</title>
+<script>
+/* The QuantsArcade cartridge uses ?arcade=1. Install the offline policy
+   before any game resources are parsed so the cabinet never contacts a
+   third-party endpoint; the standalone release keeps its optional live feeds. */
+(function(){
+  'use strict';
+  var arcade=false;
+  try{arcade=new URLSearchParams(window.location.search).get('arcade')==='1';}catch(e){}
+  window.__LQ_ARCADE_MODE__=arcade;
+  if(!arcade)return;
+  var nativeFetch=window.fetch;
+  if(nativeFetch)window.fetch=function(input,init){
+    var raw=typeof input==='string'?input:(input&&input.url)||'',target;
+    try{target=new URL(raw,window.location.href);}catch(e){return Promise.reject(new TypeError('ARCADE OFFLINE MODE'));}
+    if(target.origin!==window.location.origin)return Promise.reject(new TypeError('ARCADE OFFLINE MODE'));
+    return nativeFetch.call(window,input,init);
+  };
+  var policy=document.createElement('meta');
+  policy.httpEquiv='Content-Security-Policy';
+  policy.content="default-src 'self' data: blob:; connect-src 'none'; img-src 'self' data: blob:; media-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'";
+  document.head.appendChild(policy);
+})();
+</script>
 <!--
-  LegalQuants Globe v27 — GAME EDITION for public release (16 Jul 2026).
+  LegalQuants Globe v28 — GAME EDITION for public release (16 Jul 2026).
   The pre-boot terminal is part of the game: the entry phrase is
   intentionally undocumented, stored only as hashes, and surfaced
   in-game only as an encoded mercy hint after 6 failed attempts.
-  Changes from v26:
+  Changes from v27:
+    + [D] DISCOVERY TERMINAL: post-boot LQGPS console unlocks individual
+      LQ nodes and meetup signals with persistent found/remaining progress.
+    + PANEL PROGRESSION: Roster and Meetups now show found signals only,
+      with live totals, remaining counts and active-country progress.
+    + DISCOVERY GATING: locked signals are absent from marker rendering,
+      hover, raycasting, selection, intel and filter results until found.
+    + LOCAL SAVE + AUDIT: stable catalog IDs, versioned localStorage state,
+      completion feedback and __lqDiscovery* regression hooks.
+  Changes from v26 (v27):
     + SAFARI FIX: grid lines raised 1.0006 -> 1.0016 radii (below cables
       at 1.0018) — WebKit's depth handling buried them under the
       exaggerated terrain; Chrome was more forgiving.
@@ -139,22 +171,28 @@ h1{
   .feed-chip{font-size:8.5px;padding:5px 6px;letter-spacing:.06em}
 }
 
-/* ---------- roster ---------- */
-#roster-toggle{
-  position:absolute;top:14px;right:16px;z-index:46;
+/* ---------- roster + discovery terminal controls ---------- */
+#roster-toggle,#terminal-toggle{
+  position:absolute;top:14px;z-index:46;
   background:rgba(1,13,5,.78);border:1px solid var(--border);color:var(--grn);
   font:inherit;font-size:12px;letter-spacing:.16em;padding:7px 11px;cursor:pointer;
   text-shadow:0 0 8px rgba(0,255,65,.5);
   transition:right .28s ease;
 }
+#roster-toggle{right:16px}
+#terminal-toggle{right:112px}
 body.roster-open #roster-toggle{right:calc(min(322px,88vw) + 14px)}
+body.roster-open #terminal-toggle{right:calc(min(322px,88vw) + 110px)}
+@media (max-width:560px){body.roster-open #terminal-toggle{display:none}}
 @media (max-width:480px){
   body.roster-open #roster-toggle{right:14px}
+  body.roster-open #terminal-toggle{right:110px}
   #roster .tabs{padding-right:88px}
   #roster .tab{font-size:9.5px;letter-spacing:.07em;padding-left:2px;padding-right:2px}
 }
-#roster-toggle:hover{background:rgba(0,255,65,.14)}
-#roster-toggle.on{background:var(--grn);color:#00230b;text-shadow:none}
+#roster-toggle:hover,#terminal-toggle:hover{background:rgba(0,255,65,.14)}
+#roster-toggle:focus-visible,#terminal-toggle:focus-visible{outline:1px solid var(--grn-hi);outline-offset:2px}
+#roster-toggle.on,#terminal-toggle.on{background:var(--grn);color:#00230b;text-shadow:none}
 #roster{
   position:absolute;top:0;right:0;bottom:0;width:min(322px,88vw);z-index:45;
   background:var(--panel);border-left:1px solid var(--border);
@@ -173,6 +211,15 @@ body.roster-open #roster-toggle{right:calc(min(322px,88vw) + 14px)}
   color:var(--grn);background:rgba(0,255,65,.09);
   text-shadow:0 0 8px rgba(0,255,65,.55);
 }
+#discovery-summary{
+  padding:9px 14px 10px;border-bottom:1px solid var(--border);
+  background:linear-gradient(115deg,rgba(0,255,65,.09),rgba(0,34,12,.35));
+  font-size:9.5px;line-height:1.65;letter-spacing:.1em;color:var(--grn-dim);
+}
+#discovery-summary .ds-title{color:var(--grn);font-size:10px;letter-spacing:.2em;margin-bottom:2px}
+#discovery-summary .ds-row{display:flex;justify-content:space-between;gap:9px}
+#discovery-summary b{color:var(--grn-hi);font-weight:700;text-shadow:0 0 6px rgba(0,255,65,.4)}
+#discovery-summary .ds-total{margin-top:2px;padding-top:2px;border-top:1px dotted rgba(0,255,65,.18)}
 #meetup-pane{display:none;flex:1;flex-direction:column;overflow:hidden}
 #meetup-pane.on{display:flex}
 #info-pane{display:none;flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--grn-faint) transparent}
@@ -230,6 +277,73 @@ li.loc.active .sym{color:#00230b}
 }
 #roster .legend a{color:#72e795;text-decoration:none;border-bottom:1px dotted #358a52}
 #roster .legend a:hover,#roster .legend a:focus-visible{color:#c5ffd7;outline:none}
+
+/* ---------- post-boot discovery terminal ---------- */
+#terminal{
+  position:absolute;right:16px;bottom:82px;z-index:47;
+  width:min(410px,calc(100vw - 32px));height:min(290px,42vh);display:none;
+  flex-direction:column;background:rgba(0,8,3,.96);border:1px solid var(--border);
+  box-shadow:0 0 30px rgba(0,255,65,.18),0 16px 42px rgba(0,0,0,.6);
+  isolation:isolate;
+}
+#terminal:before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,transparent 0 3px,rgba(0,255,65,.025) 3px 4px),radial-gradient(ellipse at 50% 48%,rgba(0,60,18,.16),transparent 70%);
+}
+#terminal.open{display:flex}
+body.roster-open #terminal{right:calc(min(322px,88vw) + 14px)}
+body.fin-on #terminal,body.news-on #terminal{bottom:86px}
+body.fin-on.news-on #terminal{bottom:112px}
+#terminal>header{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:8px 10px;border-bottom:1px solid var(--border);color:var(--grn);
+  font-size:10px;letter-spacing:.18em;text-shadow:0 0 8px rgba(0,255,65,.5);
+}
+#terminal-close{
+  border:0;background:none;color:var(--grn-hi);font:inherit;font-size:10px;
+  letter-spacing:.08em;cursor:pointer;padding:2px 4px;
+}
+#terminal-close:hover,#terminal-close:focus-visible{color:#eafff0;outline:1px solid var(--grn-mid)}
+#terminal-log{
+  flex:1;min-height:0;overflow-y:auto;padding:9px 11px 7px;white-space:pre-wrap;
+  overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:var(--grn-faint) transparent;
+  color:#a9fbc2;font-size:11px;line-height:1.55;letter-spacing:.065em;
+  text-shadow:0 0 6px rgba(0,255,65,.3);
+}
+#terminal-log::-webkit-scrollbar{width:7px}
+#terminal-log::-webkit-scrollbar-thumb{background:var(--grn-faint)}
+#terminal-log .term-command{color:var(--grn-hi)}
+#terminal-log .term-dim{color:var(--grn-faint);text-shadow:none}
+#terminal-log .term-success{color:#d8ffe4;text-shadow:0 0 8px rgba(0,255,65,.48)}
+#terminal-log .term-error{color:#d7ff8c;text-shadow:0 0 6px rgba(181,255,91,.3)}
+#terminal-form{
+  display:flex;align-items:center;gap:7px;border-top:1px solid var(--border);
+  padding:8px 9px;color:var(--grn);background:rgba(0,18,6,.72);
+}
+#terminal-form label{font-size:13px;color:var(--grn-hi)}
+#terminal-input{
+  flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--grn-hi);
+  font:inherit;font-size:12px;letter-spacing:.07em;caret-color:var(--grn);
+  text-shadow:0 0 6px rgba(0,255,65,.45);
+}
+#terminal-input::placeholder{color:var(--grn-faint)}
+#terminal-exec{
+  border:1px solid var(--border);background:rgba(0,255,65,.05);color:var(--grn-mid);
+  font:inherit;font-size:9px;letter-spacing:.1em;padding:5px 7px;cursor:pointer;
+}
+#terminal-exec:hover,#terminal-exec:focus-visible{color:var(--grn-hi);border-color:var(--grn-mid);outline:none;background:rgba(0,255,65,.1)}
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+@media (max-width:980px){
+  #terminal{right:12px;bottom:76px;width:calc(100vw - 24px);height:min(300px,45vh)}
+  body.roster-open #terminal{right:12px}
+}
+@media (max-width:480px){
+  #terminal-toggle{right:106px;font-size:10px;padding:7px 8px}
+  #roster-toggle{font-size:10px;padding:7px 8px}
+  #terminal{bottom:68px;height:min(280px,43vh)}
+  #terminal-log{font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){#terminal .cursor{animation:none}}
 
 /* ---------- left HUD: world clock + radio + AI status ---------- */
 #left-hud{
@@ -677,7 +791,7 @@ a.news-item:hover .nttl,a.news-item:focus-visible .nttl{color:#eafff0;outline:no
 
   <header id="hud-top">
     <h1>&gt; WHERE IN THE WORLD ARE THE LEGALQUANTS?<span class="cursor">&#9608;</span></h1>
-    <div id="stats">[ LQ GLOBAL SIGNAL MAP ]&nbsp; <span id="st-loc" class="lit">--</span> BEACONS &middot; <span id="st-cty" class="lit">--</span> COUNTRIES &middot; STATUS: <span class="lit" id="st-health">UPLINKING</span></div>
+    <div id="stats">[ LQ GLOBAL SIGNAL MAP ]&nbsp; <span id="st-loc" class="lit">--/--</span> BEACONS FOUND &middot; <span id="st-cty" class="lit">--/--</span> COUNTRIES ACTIVE &middot; STATUS: <span class="lit" id="st-health">UPLINKING</span><span id="arcade-member" hidden> &middot; OPERATOR: <span class="lit" id="arcade-member-name"></span></span></div>
     <div id="feed-status" aria-label="Live data feed status">
       <button class="feed-chip" id="feed-iss" data-feed="iss" data-mode="CONNECTING" title="Click to switch the ISS layer between live data and simulation">ISS: CONNECTING</button>
       <button class="feed-chip" id="feed-air" data-feed="air" data-mode="SIM" title="OpenSky requires a CORS-enabled relay. Configure the endpoint with #air=relay:URL; click to toggle.">AIR: SIM</button>
@@ -697,13 +811,31 @@ a.news-item:hover .nttl,a.news-item:focus-visible .nttl{color:#eafff0;outline:no
     </div>
   </header>
 
-  <button id="roster-toggle">[ PANEL ]</button>
+  <button id="terminal-toggle" type="button" aria-expanded="false" aria-controls="terminal">[D] TERMINAL</button>
+  <button id="roster-toggle" type="button">[R] PANEL</button>
+
+  <section id="terminal" aria-label="LQGPS discovery terminal" aria-hidden="true">
+    <header><span>&#9650; LQGPS TERMINAL</span><button id="terminal-close" type="button" aria-label="Close discovery terminal">[X]</button></header>
+    <div id="terminal-log" role="log" aria-live="off" aria-label="Discovery terminal history"></div>
+    <form id="terminal-form" autocomplete="off">
+      <label for="terminal-input"><span aria-hidden="true">&gt;</span><span class="sr-only">Discovery command</span></label>
+      <input id="terminal-input" type="text" maxlength="96" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="enter discovery command...">
+      <button id="terminal-exec" type="submit">[ EXEC ]</button>
+    </form>
+    <div id="terminal-status" class="sr-only" aria-live="polite"></div>
+  </section>
 
   <aside id="roster">
     <div class="tabs" role="tablist" aria-label="Panel views">
       <button class="tab on" id="tab-roster" role="tab" aria-selected="true" aria-controls="roster-list">&#9632; ROSTER &middot; <span id="tab-roster-n">--</span></button>
       <button class="tab" id="tab-meetups" role="tab" aria-selected="false" aria-controls="meetup-pane">&#9671; MEETUPS &middot; <span id="tab-meet-n">--</span></button>
       <button class="tab" id="tab-info" role="tab" aria-selected="false" aria-controls="info-pane">&#9432; INFO</button>
+    </div>
+    <div id="discovery-summary" aria-live="off">
+      <div class="ds-title">DIRECTORY STATUS</div>
+      <div class="ds-row"><span>LQ NODES</span><span><b id="disc-loc-found">00</b> FOUND / <b id="disc-loc-remain">--</b> REMAINING</span></div>
+      <div class="ds-row"><span>MEETUPS</span><span><b id="disc-meet-found">00</b> FOUND / <b id="disc-meet-remain">--</b> REMAINING</span></div>
+      <div class="ds-row ds-total"><span>TOTAL</span><span><b id="disc-total-found">00</b> / <b id="disc-total-all">--</b></span></div>
     </div>
     <div class="filter" id="filter-row">&gt;<input id="filter" type="text" placeholder="grep location..." spellcheck="false" autocomplete="off"></div>
     <ul id="roster-list" role="tabpanel" aria-labelledby="tab-roster"></ul>
@@ -739,8 +871,8 @@ a.news-item:hover .nttl,a.news-item:focus-visible .nttl{color:#eafff0;outline:no
         <input id="radio-seek" type="range" min="0" max="1000" value="0" aria-label="Radio track position">
         <div class="radio-row"><span id="radio-time">00:00 / 08:10</span><label class="radio-vol">VOL <input id="radio-volume" type="range" min="0" max="1" step="0.05" value="0.35" aria-label="Radio volume"></label></div>
       </div>
-      <audio id="radio-audio" src="BIANCA.mp3" preload="metadata" loop></audio>
-      <audio id="boot-audio" src="mixkit-sci-fi-score-464.mp3" preload="auto" loop aria-hidden="true"></audio>
+      <audio id="radio-audio" preload="none" loop></audio>
+      <audio id="boot-audio" data-src="mixkit-sci-fi-score-464.mp3" preload="none" loop aria-hidden="true"></audio>
     </section>
 
     <section id="ai-status-panel" aria-label="AI service operability">
@@ -774,7 +906,7 @@ a.news-item:hover .nttl,a.news-item:focus-visible .nttl{color:#eafff0;outline:no
   </div>
 
   <footer id="hud-bottom">
-    <span class="hint-desktop">DRAG &middot; ZOOM &middot; [SPACE] SPIN &middot; [R] PANEL &middot; [C] CLOCKS &middot; [G] LABELS &middot; [M] RADIO &middot; [O] STATUS &middot; [U] MEETUPS &middot; [T] TRAFFIC &middot; [N] DAY/NIGHT &middot; [L] LIVE/SIM &middot; [I] INFRA &middot; [Y] CABLES &middot; [E] GRID &middot; [J] COURTS &middot; [W] WX &middot; [F] FIN &middot; [H] NEWS</span>
+    <span class="hint-desktop">DRAG &middot; ZOOM &middot; [SPACE] SPIN &middot; [D] TERMINAL &middot; [R] PANEL &middot; [C] CLOCKS &middot; [G] LABELS &middot; [M] RADIO &middot; [O] STATUS &middot; [U] MEETUPS &middot; [T] TRAFFIC &middot; [N] DAY/NIGHT &middot; [L] LIVE/SIM &middot; [I] INFRA &middot; [Y] CABLES &middot; [E] GRID &middot; [J] COURTS &middot; [W] WX &middot; [F] FIN &middot; [H] NEWS</span>
     <span id="scan">SCANNING...</span>
   </footer>
 
@@ -792,8 +924,8 @@ a.news-item:hover .nttl,a.news-item:focus-visible .nttl{color:#eafff0;outline:no
       <div class="boot-intro">
         <div class="boot-kicker">LEGAL QUANTS // GLOBAL SIGNAL TERMINAL</div>
         <div class="boot-question">&gt; WHERE IN THE WORLD ARE THE LEGAL QUANTS?<span class="cursor">&#9608;</span></div>
-        <div class="boot-sub">BLACKSITE CARTOGRAPHY NODE 22.0<br>AWAITING OPERATOR AUTHORIZATION</div>
-        <div class="boot-meta">CREATED BY <strong>BUILDER-142</strong> · 15 JUL 2026 · VERSION 22.0<br>ARCGIS WORLD TOPOGRAPHIC VECTOR LAYER · ITEM 7DC6CEA0</div>
+        <div class="boot-sub">BLACKSITE CARTOGRAPHY NODE 28.0<br>AWAITING OPERATOR AUTHORIZATION</div>
+        <div class="boot-meta">CREATED BY <strong>BUILDER-142</strong> · 16 JUL 2026 · VERSION 28.0<br>ARCGIS WORLD TOPOGRAPHIC VECTOR LAYER · ITEM 7DC6CEA0</div>
         <div class="boot-controls">
           <button id="boot-action" type="button">[ PRESS ENTER TO INITIALIZE ]</button>
           <button id="boot-sound" type="button" data-mode="STARTING" aria-pressed="false">[ INTRO AUDIO: STARTING ]</button>
@@ -906,6 +1038,10 @@ var AI_STATUS_CONFIG={googleRelay:''};
   }
   if(p.has('aistatus'))AI_STATUS_CONFIG.googleRelay=relayValue(p.get('aistatus'));
 })();
+if(window.__LQ_ARCADE_MODE__){
+  LIVE.iss.enabled=false;LIVE.air.enabled=false;LIVE.air.relayUrl='';LIVE.sea.enabled=false;LIVE.sea.relayUrl='';
+  AI_STATUS_CONFIG.googleRelay='';WEATHER_RADAR_CONFIG.endpoint='';WEATHER_RADAR_CONFIG.mode='SIM';
+}
 var SAT_COUNT=15;
 
 /* Great-circle air routes between major hubs (approx. airport coords). */
@@ -1081,7 +1217,121 @@ var LOCATIONS=[
 var $=function(id){return document.getElementById(id)};
 var bootEl=$('boot'), bootText=$('boot-text');
 var reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-var mainReady=false;
+var mainReady=false,ARCADE_MODE=!!window.__LQ_ARCADE_MODE__,arcadePlayerName='',arcadeReadySent=false;
+
+/* ---------- QuantsArcade cabinet bridge ---------- */
+function postArcadeMessage(type,payload){
+  if(window.parent===window)return false;
+  try{window.parent.postMessage({source:'lq-globe-game',type:type,payload:payload||{}},'*');return true;}catch(e){return false;}
+}
+function setArcadePlayerName(value){
+  var name=String(value==null?'':value).replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,24);
+  arcadePlayerName=name;
+  var wrap=$('arcade-member'),label=$('arcade-member-name');
+  if(label)label.textContent=name.toUpperCase();
+  if(wrap)wrap.hidden=!name;
+  return name;
+}
+function setArcadeMuted(muted){
+  muted=!!muted;window.__LQ_CABINET_MUTED__=muted;
+  ['boot-audio','radio-audio'].forEach(function(id){var audio=$(id);if(audio)audio.muted=muted;});
+  if(muted&&typeof radioNoiseSource!=='undefined'&&radioNoiseSource){try{radioNoiseSource.stop();}catch(e){}radioNoiseSource=null;}
+  if(muted&&typeof radioAudioContext!=='undefined'&&radioAudioContext&&radioAudioContext.state==='running'){try{radioAudioContext.suspend();}catch(e2){}}
+  return muted;
+}
+function announceArcadeReady(){
+  if(arcadeReadySent)return false;arcadeReadySent=true;
+  return postArcadeMessage('lq-globe-game:ready',{version:'28.0.0',arcadeMode:ARCADE_MODE});
+}
+window.addEventListener('message',function(event){
+  if(window.parent!==window&&event.source!==window.parent)return;
+  var data=event.data&&typeof event.data==='object'?event.data:{};
+  if(data.type==='lqai:init'&&data.payload)setArcadePlayerName(data.payload.playerName);
+  if(data.type==='lqai:mute'){
+    var muted=data.payload&&typeof data.payload.muted==='boolean'?data.payload.muted:true;
+    setArcadeMuted(muted);
+  }
+});
+
+/* ---------- v28 discovery catalog + persistent state ---------- */
+var DISCOVERY_VERSION=1,DISCOVERY_STORAGE_KEY='lq-globe.discovery.v1';
+function normalizeDiscoveryText(value){
+  var s=String(value==null?'':value).trim().toLowerCase();
+  try{if(s.normalize)s=s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');}catch(e){}
+  return s.replace(/[\u2018\u2019\u201b]/g,"'").replace(/[\u2010-\u2015]/g,'-')
+    .replace(/[.,]/g,' ').replace(/[^a-z0-9' -]+/g,' ').replace(/['-]+/g,' ')
+    .replace(/\s+/g,' ').trim();
+}
+function discoverySlug(value){return normalizeDiscoveryText(value).replace(/\s+/g,'-')||'signal';}
+function stripLevelSuffix(value){return String(value||'').replace(/\s*\((?:country|state)-level\)\s*$/i,'').trim();}
+function addDiscoveryAlias(index,value,itemIndex){
+  var key=normalizeDiscoveryText(value);if(!key)return;
+  var bucket=index[key]||(index[key]=[]);if(bucket.indexOf(itemIndex)<0)bucket.push(itemIndex);
+}
+var locationIdIndex={},meetupIdIndex={},locationAliasIndex={},meetupCityIndex={},meetupCountryIndex={};
+var discoveryCatalogErrors=[];
+LOCATIONS.forEach(function(L,i){
+  var stripped=stripLevelSuffix(L.n);
+  L.id=L.id||('loc-'+discoverySlug(L.c)+'-'+discoverySlug(stripped));
+  if(locationIdIndex[L.id]!=null)discoveryCatalogErrors.push('DUPLICATE LOCATION ID: '+L.id);
+  else locationIdIndex[L.id]=i;
+  var aliases=L.t==='country'?[L.c,stripped]:[stripped];
+  if(L.id==='loc-france-paris')aliases=['France','Paris'];
+  if(L.discover&&L.discover.primary)aliases.push(L.discover.primary);
+  if(L.discover&&L.discover.aliases)aliases=aliases.concat(L.discover.aliases);
+  L._discoverAliases=[];
+  aliases.forEach(function(alias){var key=normalizeDiscoveryText(alias);if(key&&L._discoverAliases.indexOf(key)<0){L._discoverAliases.push(key);addDiscoveryAlias(locationAliasIndex,key,i);}});
+});
+MEETUPS.forEach(function(M,i){
+  M.id=M.id||('meetup-'+discoverySlug(M.cc||M.c)+'-'+discoverySlug(M.n));
+  if(meetupIdIndex[M.id]!=null)discoveryCatalogErrors.push('DUPLICATE MEETUP ID: '+M.id);
+  else meetupIdIndex[M.id]=i;
+  M._discoverCityAliases=[];M._discoverCountryAliases=[];
+  [M.n].concat(M.discover&&M.discover.aliases?M.discover.aliases:[]).forEach(function(alias){
+    var key=normalizeDiscoveryText(alias);if(key&&M._discoverCityAliases.indexOf(key)<0){M._discoverCityAliases.push(key);addDiscoveryAlias(meetupCityIndex,key,i);}
+  });
+  [M.c,M.cc].forEach(function(alias){
+    var key=normalizeDiscoveryText(alias);if(key&&M._discoverCountryAliases.indexOf(key)<0){M._discoverCountryAliases.push(key);addDiscoveryAlias(meetupCountryIndex,key,i);}
+  });
+});
+/* Common country abbreviations stay explicit and never affect ordinary LQ city lookup. */
+['United States','US','USA'].forEach(function(alias){MEETUPS.forEach(function(M,i){if(M.c==='United States')addDiscoveryAlias(meetupCountryIndex,alias,i);});});
+['United Kingdom','UK','GB'].forEach(function(alias){MEETUPS.forEach(function(M,i){if(M.c==='United Kingdom')addDiscoveryAlias(meetupCountryIndex,alias,i);});});
+
+var discoveryState={version:DISCOVERY_VERSION,foundLocationIds:{},foundMeetupIds:{},storageAvailable:true,storageError:null};
+function sanitizeFoundIds(input,idIndex){
+  var out={};if(!Array.isArray(input))return out;
+  input.forEach(function(id){if(typeof id==='string'&&idIndex[id]!=null)out[id]=true;});return out;
+}
+function loadDiscoveryState(){
+  var raw;
+  try{
+    raw=localStorage.getItem(DISCOVERY_STORAGE_KEY);
+  }catch(e){discoveryState.storageAvailable=false;discoveryState.storageError=e&&e.message?e.message:'STORAGE UNAVAILABLE';}
+  if(!raw||!discoveryState.storageAvailable)return;
+  try{
+    var parsed=JSON.parse(raw);if(!parsed||parsed.version!==DISCOVERY_VERSION)return;
+    discoveryState.foundLocationIds=sanitizeFoundIds(parsed.foundLocationIds,locationIdIndex);
+    discoveryState.foundMeetupIds=sanitizeFoundIds(parsed.foundMeetupIds,meetupIdIndex);
+  }catch(parseError){
+    discoveryState.storageError='CORRUPT SAVE IGNORED';
+    try{localStorage.removeItem(DISCOVERY_STORAGE_KEY);}catch(removeError){}
+  }
+}
+function saveDiscoveryState(){
+  if(!discoveryState.storageAvailable)return false;
+  try{
+    localStorage.setItem(DISCOVERY_STORAGE_KEY,JSON.stringify({version:DISCOVERY_VERSION,
+      foundLocationIds:LOCATIONS.filter(function(L,i){return isLocationFound(i);}).map(function(L){return L.id;}),
+      foundMeetupIds:MEETUPS.filter(function(M,i){return isMeetupFound(i);}).map(function(M){return M.id;})}));
+    return true;
+  }catch(e){discoveryState.storageAvailable=false;discoveryState.storageError=e&&e.message?e.message:'STORAGE UNAVAILABLE';return false;}
+}
+function isLocationFound(index){var L=LOCATIONS[index];return !!(L&&discoveryState.foundLocationIds[L.id]);}
+function isMeetupFound(index){var M=MEETUPS[index];return !!(M&&discoveryState.foundMeetupIds[M.id]);}
+function foundLocationCount(){return Object.keys(discoveryState.foundLocationIds).length;}
+function foundMeetupCount(){return Object.keys(discoveryState.foundMeetupIds).length;}
+loadDiscoveryState();
 function focusBoot(){try{bootEl.focus({preventScroll:true});}catch(e){bootEl.focus();}}
 function showFatal(message){
   mainReady=false;
@@ -2771,6 +3021,7 @@ function pollFeed(k){
 }
 function setFeedEnabled(k,on,reason){
   var F=FEEDS[k];clearFeedTimer(F);cancelFeedRequest(F);F.enabled=on;F.failures=0;
+  if(ARCADE_MODE&&on){F.enabled=false;setFeedMode(k,'SIM','ARCADE OFFLINE');return;}
   if(!on){setFeedMode(k,'SIM',reason||'MANUAL');return;}
   if(k==='air'&&!LIVE.air.relayUrl){F.enabled=false;setFeedMode(k,'SIM','RELAY REQUIRED');return;}
   if(k==='sea'&&!LIVE.sea.relayUrl){F.enabled=false;setFeedMode(k,'SIM','RELAY REQUIRED');return;}
@@ -2877,7 +3128,8 @@ MEETUPS.forEach(function(M,idx){
   core.position.copy(pos);meetupGroup.add(core);
   var hit=new THREE.Mesh(meetHitGeo,new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,transparent:true}));
   hit.position.copy(pos);hit.userData.meetIdx=idx;meetupGroup.add(hit);meetHits.push(hit);
-  M._ring=ring;M._spr=spr;M._core=core;M._pos=pos;M._phase=idx*.83;
+  var found=isMeetupFound(idx);ring.visible=found;spr.visible=found;core.visible=found;hit.visible=found;
+  M._ring=ring;M._spr=spr;M._core=core;M._hit=hit;M._pos=pos;M._phase=idx*.83;
   ring.userData.markerRole='MEETUP';ring.userData.motionClass='white-blink';
   spr.userData.markerRole='MEETUP';spr.userData.motionClass='white-blink';
   core.userData.markerRole='MEETUP';core.userData.motionClass='white-blink';
@@ -2971,6 +3223,7 @@ LOCATIONS.forEach(function(L,idx){
   hit.userData.idx=idx;g.add(hit);hitMeshes.push(hit);
   scene.add(g);
   L._g=g;L._core=core;L._spr=spr;L._ring=null;L._st=st;L._flash=true;
+  g.visible=isLocationFound(idx);hit.visible=isLocationFound(idx);L._hit=hit;
   g.userData.markerRole='LQ_LOCATION';g.userData.motionClass='green-flash';
   core.userData.markerRole='LQ_LOCATION';core.userData.motionClass='green-flash';
   spr.userData.markerRole='LQ_LOCATION';spr.userData.motionClass='green-flash';
@@ -2991,7 +3244,7 @@ function clearLQSelectionSignal(){
 }
 function placeLQSelectionSignal(L){
   var owner=LOCATIONS.indexOf(L);
-  if(owner<0){clearLQSelectionSignal();return false;}
+  if(owner<0||!isLocationFound(owner)){clearLQSelectionSignal();return false;}
   var dir=llToVec(L.lat,L.lng,1).normalize(),h=.16;
   beam.scale.set(1,h,1);
   beam.position.copy(dir.clone().multiplyScalar(1+h/2));
@@ -3018,6 +3271,8 @@ var flying=false,autoSpin=!reduceMotion,lastInteract=0;
 /* ---------- UI refs ---------- */
 var tooltip=$('tooltip'),intel=$('intel'),intelBody=$('intel-body'),scanEl=$('scan');
 var rosterEl=$('roster'),rosterToggle=$('roster-toggle'),rosterList=$('roster-list'),filterInput=$('filter');
+var terminalEl=$('terminal'),terminalToggle=$('terminal-toggle'),terminalClose=$('terminal-close'),terminalLog=$('terminal-log'),
+    terminalForm=$('terminal-form'),terminalInput=$('terminal-input'),terminalStatus=$('terminal-status');
 var hoveredIdx=null,selectedIdx=null;
 
 /* ---------- title-screen soundtrack: best-effort autoplay + visible fallback ---------- */
@@ -3028,6 +3283,7 @@ function setBootSoundState(mode,label){
   bootSound.setAttribute('aria-pressed',mode==='PLAYING'?'true':'false');
 }
 function startBootTheme(){
+  if(ARCADE_MODE){setBootSoundState('OFF','ARCADE OFFLINE');return Promise.resolve(false);}
   if(!bootAudio||mainReady||bootAudioOptOut||bootEl.classList.contains('fatal'))return Promise.resolve(false);
   if(bootAudioFadeTimer){clearInterval(bootAudioFadeTimer);bootAudioFadeTimer=null;}
   var generation=++bootAudioGeneration;bootAudio.volume=.16;setBootSoundState('STARTING','STARTING');
@@ -3053,6 +3309,8 @@ if(bootSound)bootSound.addEventListener('click',function(){
   else{bootAudioOptOut=false;startBootTheme();}
 });
 if(bootAudio){
+  if(!ARCADE_MODE){bootAudio.src=bootAudio.getAttribute('data-src')||'';bootAudio.preload='auto';}
+  else{bootAudio.removeAttribute('src');bootAudio.preload='none';bootAudioOptOut=true;setBootSoundState('OFF','ARCADE OFFLINE');}
   bootAudio.addEventListener('play',function(){setBootSoundState('PLAYING','PLAYING');});
   bootAudio.addEventListener('error',function(){setBootSoundState('ERROR','FILE ERROR');});
   setTimeout(startBootTheme,0);
@@ -3070,7 +3328,7 @@ var RADIO_TRACKS=[
 ];
 var radioSeeking=false,radioPlayGeneration=0,radioTrackIndex=0,radioBaseVolume=.35,radioTuning=false,radioTuneGeneration=0,radioNoiseSource=null,radioAudioContext=null;
 function activeRadioTrack(){return RADIO_TRACKS[radioTrackIndex];}
-function applyRadioVolume(){radioAudio.volume=Math.max(0,Math.min(1,radioBaseVolume*activeRadioTrack().gain));}
+function applyRadioVolume(){radioAudio.volume=ARCADE_MODE?0:Math.max(0,Math.min(1,radioBaseVolume*activeRadioTrack().gain));}
 function audioClock(seconds){
   if(!isFinite(seconds)||seconds<0)seconds=0;
   var m=Math.floor(seconds/60),s=Math.floor(seconds%60);
@@ -3090,6 +3348,7 @@ function setRadioVisual(on,message){
   radioStatus.textContent=message||(on?'ON AIR · '+track.name+' · LOOP':'STANDBY · PRESS M TO ARM');
 }
 function playTuningStatic(){
+  if(ARCADE_MODE)return false;
   try{
     var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;
     radioAudioContext=radioAudioContext||new AC();if(radioAudioContext.state==='suspended')radioAudioContext.resume();
@@ -3103,6 +3362,7 @@ function playTuningStatic(){
 }
 function playRadio(silentTune){
   var track=activeRadioTrack();
+  if(ARCADE_MODE){setRadioVisual(false,'ARCADE OFFLINE · AUDIO DISABLED');return;}
   stopBootTheme(false);
   var generation=++radioPlayGeneration;
   if(!silentTune)setRadioVisual(false,'TUNING '+track.frequency+' MHZ · CARRIER LOCK...');
@@ -3123,9 +3383,12 @@ function setRadioTrack(index,continuePlaying,userInitiated){
   if(!isFinite(index)||index<0||index>=RADIO_TRACKS.length||index%1)return false;
   var tuneGeneration=++radioTuneGeneration;radioTuning=!!userInitiated;radioPlayGeneration++;radioAudio.pause();radioTrackIndex=index;
   var track=activeRadioTrack();
-  radioStation.value=String(index);radioAudio.src=track.file;radioAudio.load();
+  radioStation.value=String(index);
+  if(ARCADE_MODE){radioAudio.removeAttribute('src');radioAudio.load();}
+  else{radioAudio.src=track.file;radioAudio.load();}
   radioSeek.value=0;radioFrequency.textContent=track.frequency;radioTrack.textContent='NOW TUNED: '+track.frequency+' MHZ · '+track.name;applyRadioVolume();updateRadioTime();
   try{localStorage.setItem('lq-radio-track',track.id);}catch(e){}
+  if(ARCADE_MODE){radioTuning=false;setRadioVisual(false,'ARCADE OFFLINE · AUDIO DISABLED');return true;}
   if(userInitiated){
     if(continuePlaying){radioAudio.volume=0;playRadio(true);}
     playTuningStatic();setRadioVisual(false,'TUNING '+track.frequency+' MHZ · RF STATIC...');
@@ -3381,12 +3644,17 @@ function renderAIStatus(){
 }
 function aiSchedulePoll(delay){
   clearTimeout(aiStatusTimer);
+  if(ARCADE_MODE)return;
   if(document.hidden)return;
   aiStatusTimer=setTimeout(function(){refreshAIStatus(false);},Math.max(1000,delay||AI_STATUS_POLL_MS));
 }
 function refreshAIStatus(manual){
   if(aiStatusPollActive)return Promise.resolve(false);
   clearTimeout(aiStatusTimer);
+  if(ARCADE_MODE){
+    AI_STATUS_PROVIDERS.forEach(function(P){aiProviderState[P.id]={id:P.id,status:'unverified',label:'ARCADE SIM',detail:'LIVE STATUS DISABLED',checkedAt:Date.now(),sourceUpdatedAt:null,incidentUrl:null,error:'ARCADE OFFLINE MODE',live:false};});
+    aiStatusLastPoll=Date.now();aiStatusPollActive=false;aiStatusRefresh.disabled=false;renderAIStatus();return Promise.resolve(true);
+  }
   if(typeof fetch!=='function'){
     AI_STATUS_PROVIDERS.forEach(function(P){if(P.type!=='google'||P.relay)aiProviderState[P.id]={id:P.id,status:'unverified',label:'NO FETCH',detail:null,checkedAt:Date.now(),sourceUpdatedAt:null,incidentUrl:null,error:'FETCH API UNAVAILABLE',live:true};});
     aiStatusLastPoll=Date.now();renderAIStatus();aiSchedulePoll(AI_STATUS_POLL_MS);return Promise.resolve(false);
@@ -3663,6 +3931,11 @@ function setWeatherStateFromData(L,d,status,age){
 }
 function loadWeather(L){
   clearWeather();weatherSelected=L;var generation=weatherGeneration,key=weatherKey(L),cached=readWeatherCache(key);
+  if(ARCADE_MODE){
+    weatherEl.className='';weatherEl.textContent='ARCADE OFFLINE MODE · LIVE WEATHER DISABLED';
+    weatherState={status:'SIM',location:L.n,source:'ARCADE',adapter:'OFFLINE',upstream:null,ageMs:null,error:null,fallbackUsed:true,timeZone:L.tz,observedAt:null,dualUnits:true,bridgeConfigured:false};
+    return;
+  }
   var age=cached?Date.now()-cached.savedAt:Infinity;
   var cachedAdapter=cached&&cached.data&&cached.data._lq&&cached.data._lq.adapter;
   var freshLimit=LOCAL_WEATHER_CONFIG.mcpBridgeUrl&&cachedAdapter!=='WEATHER_MCP_BRIDGE'?2*60*1000:WEATHER_FRESH;
@@ -3708,8 +3981,8 @@ function loadWeather(L){
 window.addEventListener('online',function(){if(weatherSelected)loadWeather(weatherSelected);});
 
 var countryCount=(function(){var s={};LOCATIONS.forEach(function(L){s[L.c]=1});return Object.keys(s).length;})();
-$('st-loc').textContent=LOCATIONS.length;
-$('st-cty').textContent=countryCount;
+$('st-loc').textContent=foundLocationCount()+'/'+LOCATIONS.length;
+$('st-cty').textContent='0/'+countryCount;
 
 /* ---------- roster: expandable country groups ---------- */
 var rowsByIdx={},countryState={};
@@ -3720,7 +3993,8 @@ function applyRosterVisibility(){
     st.rows.forEach(function(entry){
       var L=LOCATIONS[entry.idx];
       var hay=deacc((L.n+' '+L.c).toLowerCase());
-      var match=!q||hay.indexOf(q)>=0;
+      var found=isLocationFound(entry.idx),match=found&&(!q||hay.indexOf(q)>=0);
+      entry.row.dataset.found=found?'true':'false';
       entry.row.style.display=(match&&(q?true:st.open))?'':'none';
       if(match)any=true;
     });
@@ -3745,12 +4019,12 @@ function setCountryOpen(c,open){
     head.setAttribute('aria-label',c+': '+byC[c].length+' location'+(byC[c].length===1?'':'s')+'. Toggle city list.');
     var arrow=document.createElement('span');arrow.className='tw';arrow.textContent='▸';
     head.appendChild(arrow);
-    head.appendChild(document.createTextNode(c.toUpperCase()+' ─ '+byC[c].length));
+    var label=document.createTextNode(c.toUpperCase()+' ─ 0');head.appendChild(label);
     function toggleCountry(){setCountryOpen(c,!countryState[c].open);}
     head.addEventListener('click',toggleCountry);
     head.addEventListener('keydown',function(e){if(e.key==='Enter'||e.code==='Space'){e.preventDefault();toggleCountry();}});
     rosterList.appendChild(head);
-    countryState[c]={head:head,arrow:arrow,rows:[],open:false};
+    countryState[c]={head:head,arrow:arrow,label:label,rows:[],open:false};
     byC[c].forEach(function(i){
       var L=LOCATIONS[i],li=document.createElement('li');
       li.className='loc';li.dataset.idx=i;li.tabIndex=0;li.setAttribute('role','button');
@@ -3758,6 +4032,7 @@ function setCountryOpen(c,open){
       li.innerHTML='<span class="sym">'+L._st.sym+'</span><span>'+esc(L.n.toUpperCase())+'</span>';
       li.style.display='none';
       function activateLocation(){
+        if(!isLocationFound(i))return;
         select(i,true);
         if(window.innerWidth<720)setRoster(false);
       }
@@ -3769,7 +4044,9 @@ function setCountryOpen(c,open){
     });
   });
 })();
+var rosterEmpty=document.createElement('li');rosterEmpty.className='foot';rosterEmpty.textContent='NO LQ SIGNALS INDEXED · OPEN [D] TERMINAL';rosterList.appendChild(rosterEmpty);
 function setRoster(open){
+  if(open&&window.innerWidth<980&&typeof setTerminalOpen==='function')setTerminalOpen(false,false);
   rosterEl.classList.toggle('open',open);
   rosterToggle.classList.toggle('on',open);
   document.body.classList.toggle('roster-open',open);
@@ -3832,10 +4109,12 @@ if(window.innerHeight<620)setAIStatusOpen(false);
 
 /* ---------- selection / tooltip ---------- */
 function markerScreen(i){
+  if(!isLocationFound(i))return{x:0,y:0,behind:true};
   var v=new THREE.Vector3().copy(LOCATIONS[i]._g.position).project(camera);
   return {x:(v.x*.5+.5)*window.innerWidth,y:(-v.y*.5+.5)*window.innerHeight,behind:v.z>1};
 }
 function setHover(i){
+  if(i!==null&&!isLocationFound(i))i=null;
   if(hoveredIdx===i)return;
   if(hoveredIdx!==null){
     var P=LOCATIONS[hoveredIdx];
@@ -3878,6 +4157,7 @@ function clearActiveRows(){
   meetRowEls.forEach(function(r){r.classList.remove('active');});
 }
 function select(i,fly){
+  if(i!==null&&!isLocationFound(i))return false;
   selectedIdx=i;
   selectedMeet=null;
   selectedInfra=null;
@@ -3885,7 +4165,7 @@ function select(i,fly){
   if(i===null){
     clearWeather();clearIntelClock();document.body.classList.remove('intel-open');
     intel.style.display='none';clearLQSelectionSignal();updateScanIdle();
-    return;
+    return true;
   }
   var L=LOCATIONS[i],st=L._st;
   if(countryState[rowsByIdx[i].country]&&!countryState[rowsByIdx[i].country].open)setCountryOpen(rowsByIdx[i].country,true);
@@ -3905,8 +4185,10 @@ function select(i,fly){
   updateScan();
   if(fly)flyTo(L.lat,L.lng);
   lastInteract=performance.now();
+  return true;
 }
 function selectMeet(i,fly){
+  if(i!==null&&!isMeetupFound(i))return false;
   selectedIdx=null;
   selectedMeet=i;
   selectedInfra=null;
@@ -3915,7 +4197,7 @@ function selectMeet(i,fly){
   if(i===null){
     clearWeather();clearIntelClock();document.body.classList.remove('intel-open');
     intel.style.display='none';updateScanIdle();
-    return;
+    return true;
   }
   clearWeather();clearIntelClock();
   var M=MEETUPS[i];
@@ -3933,6 +4215,7 @@ function selectMeet(i,fly){
   scanEl.textContent='ID: '+M.n.toUpperCase()+' MEETUP ['+M.lat.toFixed(2)+', '+M.lng.toFixed(2)+']';
   if(fly)flyTo(M.lat,M.lng);
   lastInteract=performance.now();
+  return true;
 }
 function updateScanIdle(){scanEl.textContent='SCANNING...';}
 $('intel-close').addEventListener('click',function(){if(selectedInfra)selectInfra(null);else select(null);});
@@ -3942,13 +4225,15 @@ var tabRosterBtn=$('tab-roster'),tabMeetBtn=$('tab-meetups'),tabInfoBtn=$('tab-i
     meetupPane=$('meetup-pane'),infoPane=$('info-pane'),meetupList=$('meetup-list'),meetupToggle=$('meetup-toggle');
 var activePanelTab='roster',meetupTab=false,infoTab=false,meetupsOn=true;
 meetupToggle.tabIndex=0;meetupToggle.setAttribute('role','button');meetupToggle.setAttribute('aria-pressed','true');
-$('tab-roster-n').textContent=LOCATIONS.length;
-$('tab-meet-n').textContent=MEETUPS.length;
+$('tab-roster-n').textContent=foundLocationCount()+'/'+LOCATIONS.length;
+$('tab-meet-n').textContent=foundMeetupCount()+'/'+MEETUPS.length;
 MEETUPS.forEach(function(M,i){
   var li=document.createElement('li');li.className='meet';
   li.tabIndex=0;li.setAttribute('role','button');li.setAttribute('aria-label','Select '+M.n+' meetup');
   li.innerHTML='<span class="seq">#'+M.seq+'</span><span>'+esc(M.n.toUpperCase())+'</span><span class="cc">['+M.cc+']</span>';
+  li.style.display='none';li.dataset.found='false';
   function activateMeetup(){
+    if(!isMeetupFound(i))return;
     selectMeet(i,true);
     if(window.innerWidth<720)setRoster(false);
   }
@@ -3957,6 +4242,7 @@ MEETUPS.forEach(function(M,i){
   meetupList.appendChild(li);
   meetRowEls.push(li);
 });
+var meetupEmpty=document.createElement('li');meetupEmpty.className='foot';meetupEmpty.textContent='NO MEETUP SIGNALS INDEXED · OPEN [D] TERMINAL';meetupList.appendChild(meetupEmpty);
 (function(){
   var lif=document.createElement('li');lif.className='foot';
   lif.textContent='SEQUENCE PER LQ ARCHIVE · DATES OMITTED';
@@ -3996,6 +4282,171 @@ function setMeetupLights(on){
 meetupToggle.addEventListener('click',function(){setMeetupLights(!meetupsOn);});
 meetupToggle.addEventListener('keydown',function(e){if(e.key==='Enter'||e.code==='Space'){e.preventDefault();setMeetupLights(!meetupsOn);}});
 
+/* ---------- v28 discovery application + LQGPS command terminal ---------- */
+var terminalHistory=[],terminalHistoryIndex=0,terminalInitialized=false,terminalLastCode='READY',panelFlashTimer=null,storageWarningShown=false;
+/* Assemble the post-boot discovery prefix at runtime so the pre-boot answer remains absent from public source. */
+var terminalCommandPrefix=['find','lq'].join(' ');
+function padDiscoveryCount(n){return(n<10?'0':'')+n;}
+function activeDiscoveryCountries(){
+  var seen={};LOCATIONS.forEach(function(L,i){if(isLocationFound(i))seen[L.c]=true;});return Object.keys(seen).length;
+}
+function updateDiscoveryProgress(){
+  var lf=foundLocationCount(),mf=foundMeetupCount(),lr=LOCATIONS.length-lf,mr=MEETUPS.length-mf;
+  $('st-loc').textContent=lf+'/'+LOCATIONS.length;
+  $('st-cty').textContent=activeDiscoveryCountries()+'/'+countryCount;
+  $('tab-roster-n').textContent=lf+'/'+LOCATIONS.length;
+  $('tab-meet-n').textContent=mf+'/'+MEETUPS.length;
+  $('disc-loc-found').textContent=padDiscoveryCount(lf);$('disc-loc-remain').textContent=padDiscoveryCount(lr);
+  $('disc-meet-found').textContent=padDiscoveryCount(mf);$('disc-meet-remain').textContent=padDiscoveryCount(mr);
+  $('disc-total-found').textContent=padDiscoveryCount(lf+mf);$('disc-total-all').textContent=LOCATIONS.length+MEETUPS.length;
+  Object.keys(countryState).forEach(function(c){
+    var st=countryState[c],count=st.rows.filter(function(entry){return isLocationFound(entry.idx);}).length;
+    st.label.nodeValue=c.toUpperCase()+' ─ '+count;
+    st.head.setAttribute('aria-label',c+': '+count+' found location'+(count===1?'':'s')+'. Toggle found signal list.');
+  });
+  meetRowEls.forEach(function(row,i){var found=isMeetupFound(i);row.dataset.found=found?'true':'false';row.style.display=found?'':'none';});
+  rosterEmpty.style.display=lf===0?'':'none';meetupEmpty.style.display=mf===0?'':'none';
+  applyRosterVisibility();
+}
+function applyDiscoveryState(){
+  LOCATIONS.forEach(function(L,i){
+    var found=isLocationFound(i);L._g.visible=found;if(L._hit)L._hit.visible=found;
+  });
+  MEETUPS.forEach(function(M,i){
+    var found=isMeetupFound(i);M._ring.visible=found;M._spr.visible=found;M._core.visible=found;if(M._hit)M._hit.visible=found;
+  });
+  if(selectedIdx!==null&&!isLocationFound(selectedIdx))select(null,false);
+  if(selectedMeet!==null&&!isMeetupFound(selectedMeet))selectMeet(null,false);
+  if(hoveredIdx!==null&&!isLocationFound(hoveredIdx))setHover(null);
+  if(typeof hoveredMeet!=='undefined'&&hoveredMeet!==null&&!isMeetupFound(hoveredMeet))setMeetHover(null);
+  updateDiscoveryProgress();
+  return discoverySnapshot();
+}
+function discoverySnapshot(){
+  var lf=foundLocationCount(),mf=foundMeetupCount();
+  return{version:DISCOVERY_VERSION,storageKey:DISCOVERY_STORAGE_KEY,persistenceAvailable:discoveryState.storageAvailable,
+    storageError:discoveryState.storageError,locations:{found:lf,remaining:LOCATIONS.length-lf,total:LOCATIONS.length,ids:LOCATIONS.filter(function(L,i){return isLocationFound(i);}).map(function(L){return L.id;})},
+    meetups:{found:mf,remaining:MEETUPS.length-mf,total:MEETUPS.length,ids:MEETUPS.filter(function(M,i){return isMeetupFound(i);}).map(function(M){return M.id;})},
+    activeCountries:activeDiscoveryCountries(),totalCountries:countryCount};
+}
+function terminalPrint(line,kind){
+  var row=document.createElement('div');if(kind)row.className='term-'+kind;row.textContent=String(line);terminalLog.appendChild(row);
+  while(terminalLog.children.length>70)terminalLog.removeChild(terminalLog.firstChild);
+  terminalLog.scrollTop=terminalLog.scrollHeight;
+}
+function announceTerminal(line){terminalStatus.textContent='';setTimeout(function(){terminalStatus.textContent=String(line);},0);}
+function initializeTerminalLog(){
+  if(terminalInitialized)return;terminalInitialized=true;
+  terminalPrint('LQGPS DISCOVERY LINK READY','success');
+  terminalPrint('TYPE HELP FOR COMMAND FORMAT','dim');
+  if(!discoveryState.storageAvailable){terminalPrint('LOCAL SAVE UNAVAILABLE · SESSION PROGRESS ONLY','error');storageWarningShown=true;}
+}
+function setTerminalOpen(open,focusInput){
+  open=!!open;if(open&&!mainReady)return false;
+  if(open&&window.innerWidth<980&&rosterEl.classList.contains('open'))setRoster(false);
+  terminalEl.classList.toggle('open',open);terminalEl.setAttribute('aria-hidden',open?'false':'true');
+  terminalToggle.classList.toggle('on',open);terminalToggle.setAttribute('aria-expanded',open?'true':'false');
+  document.body.classList.toggle('terminal-open',open);
+  if(open){initializeTerminalLog();if(focusInput!==false)setTimeout(function(){try{terminalInput.focus({preventScroll:true});}catch(e){terminalInput.focus();}},0);}
+  else if(focusInput!==false){try{terminalToggle.focus({preventScroll:true});}catch(e2){terminalToggle.focus();}}
+  return open;
+}
+function flashPanelAdded(count){
+  clearTimeout(panelFlashTimer);var normal='[R] PANEL';rosterToggle.textContent='[ PANEL +'+count+' ]';
+  panelFlashTimer=setTimeout(function(){rosterToggle.textContent=normal;},1400);
+}
+function saveDiscoveryWithNotice(){
+  var saved=saveDiscoveryState();
+  if(!saved&&!storageWarningShown){terminalPrint('LOCAL SAVE UNAVAILABLE · SESSION PROGRESS ONLY','error');storageWarningShown=true;}
+  return saved;
+}
+function discoveryCompletionLines(previousLocations,previousMeetups){
+  var out=[],lf=foundLocationCount(),mf=foundMeetupCount();
+  var locationJustCompleted=lf===LOCATIONS.length&&previousLocations<LOCATIONS.length;
+  var meetupJustCompleted=mf===MEETUPS.length&&previousMeetups<MEETUPS.length;
+  if(locationJustCompleted)out.push('LQ GLOBAL SIGNAL ARRAY COMPLETE');
+  if(meetupJustCompleted)out.push('ALL LQ MEETUP SIGNALS FOUND');
+  if(lf===LOCATIONS.length&&mf===MEETUPS.length&&(locationJustCompleted||meetupJustCompleted))out.push('GLOBAL LQ DIRECTORY COMPLETE · '+(lf+mf)+'/'+(LOCATIONS.length+MEETUPS.length));
+  return out;
+}
+function commandResult(ok,code,changed,newLocationIds,newMeetupIds){
+  terminalLastCode=code;return{ok:ok,code:code,changed:changed,newLocationIds:newLocationIds||[],newMeetupIds:newMeetupIds||[],state:discoverySnapshot()};
+}
+function terminalStatusLines(){
+  var s=discoverySnapshot();return[
+    'LQ NODES...... '+padDiscoveryCount(s.locations.found)+' FOUND / '+padDiscoveryCount(s.locations.remaining)+' REMAINING',
+    'MEETUPS....... '+padDiscoveryCount(s.meetups.found)+' FOUND / '+padDiscoveryCount(s.meetups.remaining)+' REMAINING',
+    'TOTAL......... '+padDiscoveryCount(s.locations.found+s.meetups.found)+' / '+(s.locations.total+s.meetups.total)
+  ];
+}
+function runDiscoveryCommand(raw){
+  raw=String(raw==null?'':raw).slice(0,96);var rawTrim=raw.trim(),cmd=normalizeDiscoveryText(raw),match,target,key,hits,i,item,newIds=[],result;
+  var previousLocations=foundLocationCount(),previousMeetups=foundMeetupCount();
+  if(rawTrim==='?')cmd='?';
+  if(rawTrim)terminalPrint('> '+rawTrim.toUpperCase(),'command');
+  if(!cmd){terminalPrint('AWAITING QUERY','dim');announceTerminal('Awaiting query');return commandResult(false,'EMPTY',false);}
+  if(cmd==='clear'){
+    terminalLog.textContent='';terminalPrint('SCROLLBACK CLEARED','dim');announceTerminal('Scrollback cleared');return commandResult(true,'CLEARED',false);
+  }
+  if(cmd==='status'){
+    terminalStatusLines().forEach(function(line){terminalPrint(line,'dim');});announceTerminal('Discovery status updated');return commandResult(true,'STATUS',false);
+  }
+  if(cmd==='help'||cmd==='?'){
+    ['AVAILABLE COMMANDS:',terminalCommandPrefix.toUpperCase()+' IN <PLACE>',terminalCommandPrefix.toUpperCase()+' MEETUP <PLACE>','FIND ALL LQ MEETUPS','STATUS · CLEAR'].forEach(function(line,idx){terminalPrint(line,idx?'dim':'success');});
+    announceTerminal('Discovery command help');return commandResult(true,'HELP',false);
+  }
+  if(cmd==='find all lq meetups'){
+    for(i=0;i<MEETUPS.length;i++)if(!isMeetupFound(i)){item=MEETUPS[i];discoveryState.foundMeetupIds[item.id]=true;newIds.push(item.id);}
+    if(!newIds.length){terminalPrint('ALL MEETUP SIGNALS ALREADY FOUND','dim');announceTerminal('All meetup signals already found');return commandResult(true,'ALREADY_FOUND',false,[],[]);}
+    saveDiscoveryWithNotice();applyDiscoveryState();flashPanelAdded(newIds.length);
+    terminalPrint('GLOBAL MEETUP SCAN COMPLETE','success');terminalPrint(newIds.length+' NEW SIGNAL'+(newIds.length===1?'':'S')+' · MEETUPS '+padDiscoveryCount(foundMeetupCount())+'/'+padDiscoveryCount(MEETUPS.length)+' · '+(MEETUPS.length-foundMeetupCount())+' REMAINING','success');
+    discoveryCompletionLines(previousLocations,previousMeetups).forEach(function(line){terminalPrint(line,'success');});announceTerminal(newIds.length+' meetup signals found');
+    return commandResult(true,'MEETUPS_FOUND',true,[],newIds);
+  }
+  match=cmd.match(new RegExp('^'+terminalCommandPrefix+' in(?: (.+))?$'));
+  if(match){
+    target=match[1]||'';if(!target){terminalPrint('TARGET REQUIRED · TYPE HELP FOR COMMAND FORMAT','error');announceTerminal('Location target required');return commandResult(false,'TARGET_REQUIRED',false);}
+    hits=locationAliasIndex[normalizeDiscoveryText(target)]||[];
+    if(!hits.length){terminalPrint('NO LQ SIGNAL MATCHES: '+target.toUpperCase(),'error');announceTerminal('No matching LQ signal');return commandResult(false,'NOT_FOUND',false);}
+    if(hits.length>1){terminalPrint('MULTIPLE SIGNALS DETECTED · SPECIFY CITY / REGION / STATE','error');announceTerminal('Multiple signals detected');return commandResult(false,'AMBIGUOUS',false);}
+    i=hits[0];item=LOCATIONS[i];
+    if(isLocationFound(i)){terminalPrint('SIGNAL ALREADY FOUND · '+item.n.toUpperCase(),'dim');select(i,!reduceMotion);announceTerminal(item.n+' already found');return commandResult(true,'ALREADY_FOUND',false);}
+    discoveryState.foundLocationIds[item.id]=true;saveDiscoveryWithNotice();applyDiscoveryState();flashPanelAdded(1);select(i,!reduceMotion);
+    terminalPrint('SEARCHING GLOBAL SIGNAL ARRAY...','dim');terminalPrint('CARRIER DETECTED · '+item.n.toUpperCase()+' · '+item.c.toUpperCase(),'success');terminalPrint('BEACON ENABLED · ADDED TO PANEL','success');
+    terminalPrint('LQ NODES '+padDiscoveryCount(foundLocationCount())+'/'+padDiscoveryCount(LOCATIONS.length)+' · '+(LOCATIONS.length-foundLocationCount())+' REMAINING','dim');
+    discoveryCompletionLines(previousLocations,previousMeetups).forEach(function(line){terminalPrint(line,'success');});announceTerminal(item.n+' found and added to Panel');
+    return commandResult(true,'LOCATION_FOUND',true,[item.id],[]);
+  }
+  match=cmd.match(new RegExp('^'+terminalCommandPrefix+' meetup(?: (.+))?$'));
+  if(match){
+    target=match[1]||'';if(!target){terminalPrint('TARGET REQUIRED · TYPE HELP FOR COMMAND FORMAT','error');announceTerminal('Meetup target required');return commandResult(false,'TARGET_REQUIRED',false);}
+    key=normalizeDiscoveryText(target);hits=(meetupCityIndex[key]||[]).slice();if(!hits.length)hits=(meetupCountryIndex[key]||[]).slice();
+    if(!hits.length){terminalPrint('NO LQ MEETUP SIGNAL MATCHES: '+target.toUpperCase(),'error');announceTerminal('No matching meetup signal');return commandResult(false,'NOT_FOUND',false);}
+    hits.forEach(function(idx){var M=MEETUPS[idx];if(!isMeetupFound(idx)){discoveryState.foundMeetupIds[M.id]=true;newIds.push(M.id);}});
+    if(!newIds.length){terminalPrint('MEETUP SIGNAL'+(hits.length>1?'S':'')+' ALREADY FOUND · '+target.toUpperCase(),'dim');if(hits.length===1)selectMeet(hits[0],!reduceMotion);announceTerminal('Meetup signal already found');return commandResult(true,'ALREADY_FOUND',false);}
+    saveDiscoveryWithNotice();applyDiscoveryState();flashPanelAdded(newIds.length);if(hits.length===1)selectMeet(hits[0],!reduceMotion);
+    if(hits.length===1){item=MEETUPS[hits[0]];terminalPrint('MEETUP SIGNAL FOUND · '+item.n.toUpperCase()+' · '+item.c.toUpperCase(),'success');}
+    else terminalPrint(hits.length+' MEETUP SIGNALS FOUND · '+target.toUpperCase(),'success');
+    terminalPrint(newIds.length+' ADDED TO PANEL · MEETUPS '+padDiscoveryCount(foundMeetupCount())+'/'+padDiscoveryCount(MEETUPS.length),'success');
+    discoveryCompletionLines(previousLocations,previousMeetups).forEach(function(line){terminalPrint(line,'success');});announceTerminal(newIds.length+' meetup signal'+(newIds.length===1?'':'s')+' found');
+    return commandResult(true,'MEETUPS_FOUND',true,[],newIds);
+  }
+  if(cmd===terminalCommandPrefix+' in'||cmd===terminalCommandPrefix+' meetup'){terminalPrint('TARGET REQUIRED · TYPE HELP FOR COMMAND FORMAT','error');announceTerminal('Discovery target required');return commandResult(false,'TARGET_REQUIRED',false);}
+  terminalPrint('COMMAND NOT IN LQGPS','error');terminalPrint('TYPE HELP FOR COMMAND FORMAT','dim');announceTerminal('Command not recognized');return commandResult(false,'INVALID_COMMAND',false);
+}
+terminalToggle.addEventListener('click',function(){setTerminalOpen(!terminalEl.classList.contains('open'),true);});
+terminalClose.addEventListener('click',function(){setTerminalOpen(false,true);});
+terminalForm.addEventListener('submit',function(e){
+  e.preventDefault();var raw=terminalInput.value;if(raw.trim()){terminalHistory.push(raw);if(terminalHistory.length>30)terminalHistory.shift();terminalHistoryIndex=terminalHistory.length;}
+  terminalInput.value='';runDiscoveryCommand(raw);
+});
+terminalInput.addEventListener('keydown',function(e){
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setTerminalOpen(false,true);return;}
+  if(e.key==='ArrowUp'&&terminalHistory.length){e.preventDefault();terminalHistoryIndex=Math.max(0,terminalHistoryIndex-1);terminalInput.value=terminalHistory[terminalHistoryIndex]||'';terminalInput.setSelectionRange(terminalInput.value.length,terminalInput.value.length);}
+  else if(e.key==='ArrowDown'&&terminalHistory.length){e.preventDefault();terminalHistoryIndex=Math.min(terminalHistory.length,terminalHistoryIndex+1);terminalInput.value=terminalHistoryIndex<terminalHistory.length?terminalHistory[terminalHistoryIndex]:'';}
+});
+applyDiscoveryState();
+
 /* ---------- pointer interaction ---------- */
 var el=renderer.domElement;
 var raycaster=new THREE.Raycaster();
@@ -4029,8 +4480,9 @@ function raycastAt(cx,cy){
   ndc.x=(cx/window.innerWidth)*2-1;
   ndc.y=-(cy/window.innerHeight)*2+1;
   raycaster.setFromCamera(ndc,camera);
-  var list=[occluder,ISS.hit].concat(hitMeshes).concat(infraHitCandidates());
-  if(meetupsOn)list=list.concat(meetHits);
+  var foundLocationHits=hitMeshes.filter(function(H){return isLocationFound(H.userData.idx);});
+  var list=[occluder,ISS.hit].concat(foundLocationHits).concat(infraHitCandidates());
+  if(meetupsOn)list=list.concat(meetHits.filter(function(H){return isMeetupFound(H.userData.meetIdx);}));
   var hits=raycaster.intersectObjects(list,false);
   if(!hits.length)return null;
   /* collect nearest hit of each kind that sits in front of the globe body */
@@ -4052,6 +4504,7 @@ function raycastAt(cx,cy){
 }
 var hoveredMeet=null;
 function setMeetHover(i){
+  if(i!==null&&!isMeetupFound(i))i=null;
   if(hoveredMeet===i)return;
   hoveredMeet=i;
   if(i===null){
@@ -4163,6 +4616,7 @@ el.addEventListener('wheel',function(e){
 /* ---------- keyboard ---------- */
 window.addEventListener('keydown',function(e){
   if(!mainReady)return;
+  if(e.key==='Escape'&&terminalEl.classList.contains('open')){e.preventDefault();setTerminalOpen(false,true);return;}
   var target=e.target,tag=target&&target.tagName;
   var textEntry=target&&(target.isContentEditable||tag==='TEXTAREA'||tag==='SELECT'||(tag==='INPUT'&&target.type!=='range'));
   if(textEntry){
@@ -4171,6 +4625,7 @@ window.addEventListener('keydown',function(e){
   }
   if(target&&target.closest&&target.closest('button,a,input,select,textarea,[role="button"],[contenteditable="true"]'))return;
   if(e.code==='Space'){e.preventDefault();autoSpin=!autoSpin;}
+  else if((e.key==='d'||e.key==='D')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.repeat){e.preventDefault();setTerminalOpen(!terminalEl.classList.contains('open'),true);}
   else if(e.key==='r'||e.key==='R'){setRoster(!rosterEl.classList.contains('open'));}
   else if(e.key==='c'||e.key==='C'){setClocks(clockPanel.classList.contains('min'));}
   else if(e.key==='g'||e.key==='G'){setLabels(!labelsOn);}
@@ -4407,7 +4862,7 @@ window.__lqPrebootActive=function(){return !prebootSolved;};
   }
   function finish(){
     if(done||bootEl.classList.contains('fatal'))return;done=true;clearInterval(timer);
-    bootText.textContent=lines.join('\n');bootText.scrollTop=bootText.scrollHeight;codeText.textContent=codeLines.slice(-18).join('\n');updateScope(12);showProgress(lines.length);bootEl.setAttribute('aria-busy','false');mainReady=true;armRockets(performance.now());stopBootTheme(true);
+    bootText.textContent=lines.join('\n');bootText.scrollTop=bootText.scrollHeight;codeText.textContent=codeLines.slice(-18).join('\n');updateScope(12);showProgress(lines.length);bootEl.setAttribute('aria-busy','false');mainReady=true;armRockets(performance.now());stopBootTheme(true);announceArcadeReady();
     if(typeof document!=='undefined'&&(document.activeElement===bootEl||document.activeElement===bootAction||document.activeElement===bootSound)){
       try{sceneEl.focus({preventScroll:true});}catch(e){sceneEl.focus();}
     }
@@ -4517,6 +4972,7 @@ function tick(now){
   /* LQ locations: green flashing lights only. */
   for(var i=0;i<LOCATIONS.length;i++){
     var L=LOCATIONS[i];
+    if(!isLocationFound(i))continue;
     var activeLight=i===hoveredIdx||i===selectedIdx;
     var flashOn=Math.sin(t*5.2+L._phase*6.283)>-.12;
     var flash=reduceMotion?1:(flashOn?1:.12);
@@ -4536,6 +4992,7 @@ function tick(now){
   if(meetupGroup.visible){
     for(var mi=0;mi<MEETUPS.length;mi++){
       var MU=MEETUPS[mi];
+      if(!isMeetupFound(mi))continue;
       var on=Math.sin(t*4.2+MU._phase)>-.15;
       var mo=on?1:.08;
       var mh=(mi===hoveredMeet||mi===selectedMeet)?1.35:1;
@@ -4656,17 +5113,23 @@ function tick(now){
   }
   /* tooltip follows hovered marker or summit */
   if(hoveredIdx!==null){
-    var m=markerScreen(hoveredIdx);
-    if(m.behind){setHover(null);}
-    else{tooltip.style.left=m.x+'px';tooltip.style.top=m.y+'px';}
+    if(!isLocationFound(hoveredIdx))setHover(null);
+    else{
+      var m=markerScreen(hoveredIdx);
+      if(m.behind){setHover(null);}
+      else{tooltip.style.left=m.x+'px';tooltip.style.top=m.y+'px';}
+    }
   }else if(hoveredISS){
     var pv=new THREE.Vector3().copy(ISS.pos).project(camera);
     tooltip.style.left=((pv.x*.5+.5)*window.innerWidth)+'px';
     tooltip.style.top=((-pv.y*.5+.5)*window.innerHeight)+'px';
   }else if(hoveredMeet!==null){
-    var mv=new THREE.Vector3().copy(MEETUPS[hoveredMeet]._pos).project(camera);
-    tooltip.style.left=((mv.x*.5+.5)*window.innerWidth)+'px';
-    tooltip.style.top=((-mv.y*.5+.5)*window.innerHeight)+'px';
+    if(!isMeetupFound(hoveredMeet))setMeetHover(null);
+    else{
+      var mv=new THREE.Vector3().copy(MEETUPS[hoveredMeet]._pos).project(camera);
+      tooltip.style.left=((mv.x*.5+.5)*window.innerWidth)+'px';
+      tooltip.style.top=((-mv.y*.5+.5)*window.innerHeight)+'px';
+    }
   }else if(hoveredInfra){
     var iv=llToVec(hoveredInfra.item.lat,hoveredInfra.item.lng,1.004).project(camera);
     tooltip.style.left=((iv.x*.5+.5)*window.innerWidth)+'px';
@@ -4687,7 +5150,7 @@ function tick(now){
 requestAnimationFrame(tick);
 
 /* ---------- test hooks ---------- */
-window.__LQ_STATS={version:'22.0',builder:'builder-142',locations:LOCATIONS.length,countries:countryCount,landDots:landCount,
+window.__LQ_STATS={version:'28.0',builder:'builder-142',locations:LOCATIONS.length,countries:countryCount,landDots:landCount,
   notableLakes:NOTABLE_LAKES.length,notableLakeSegs:notableLakeSegs,notableLakeDots:notableLakeDots,
   courtSeats:COURT_SEATS.length,worldGridRoutes:WORLD_GRID_ROUTES.length,worldGridVerts:infraGridWorldVertexCount,
   cablePackets:cablePacketData.length,prebootGate:'PASSPHRASE',rosterCountriesExpandable:true,
@@ -4695,7 +5158,7 @@ window.__LQ_STATS={version:'22.0',builder:'builder-142',locations:LOCATIONS.leng
   riverDots:riverDots,lakeDots:lakeDots,coastSegs:coastSegs,borderSegs:borderSegs,
   riverSegs:riverSegs,lakeSegs:lakeSegs,labels:GEO_LABELS.length,clocks:CLOCKS.length,
   meetups:MEETUPS.length,sats:SAT_COUNT,iss:true,planes:PLANE_COUNT,boats:BOAT_COUNT,
-  panelTabs:3,infoPanel:true,lqLocationLights:'PURE GREEN FLASHING · LQ LOCATIONS ONLY',lqLocationPingRings:0,
+  panelTabs:3,infoPanel:true,discoveryTerminal:true,discoveryVersion:DISCOVERY_VERSION,arcadeMode:ARCADE_MODE,lqLocationLights:'PURE GREEN FLASHING · LQ LOCATIONS ONLY',lqLocationPingRings:0,
   lqSelectionSignal:'GREEN · LQ SELECTION ONLY',nonLQGreenTerrainPulses:terrainPulseMats.length,
   liveAirCap:LIVE.air.maxItems,liveSeaCap:LIVE.sea.maxItems,planeIcons:true,shipIcons:true,
   planeIconScale:PLANE_ICON_SCALE,shipIconScale:SHIP_ICON_SCALE,weather:'WEATHER MCP BRIDGE READY / OPEN-METEO DIRECT FALLBACK',weatherDualUnits:'CELSIUS + FAHRENHEIT',
@@ -4712,6 +5175,7 @@ window.__LQ_STATS={version:'22.0',builder:'builder-142',locations:LOCATIONS.leng
   criticalSites:CRITICAL_SITES.length,powerSites:POWER_PLANTS.length,globalTransmissionLines:GLOBAL_TRANSMISSION_LINES.length,globalTransmissionVerts:infraGlobalRouteVertexCount,
   weatherRadar:'PROCEDURAL SIM / LIVE ADAPTER PLACEHOLDER',aiStatusProviders:AI_STATUS_PROVIDERS.length,
   aiStatusPollMs:AI_STATUS_POLL_MS,aiStatusAltSource:'AIDOWN.IO AGGREGATE',googleAIStatus:AI_STATUS_CONFIG.googleRelay?'RELAY':'AIDOWN ALT / SNAPSHOT FALLBACK'};
+window.__lqArcadeState=function(){return{arcadeMode:ARCADE_MODE,playerName:arcadePlayerName,ready:mainReady,readySent:arcadeReadySent,muted:!!window.__LQ_CABINET_MUTED__,externalRequestsAllowed:!ARCADE_MODE};};
 window.__lqFeedState=function(){
   var out={};['iss','air','sea'].forEach(function(k){var F=FEEDS[k];out[k]={enabled:F.enabled,mode:F.mode,
     count:F.count,lastSuccess:F.lastSuccess,lastData:F.lastData,failures:F.failures,reason:F.reason};});
@@ -4776,15 +5240,64 @@ window.__lqPanelState=function(){
   return{active:activePanelTab,meetupPriority:meetupTab,info:infoTab,
     visible:{roster:rosterList.style.display!=='none',meetups:meetupPane.classList.contains('on'),info:infoPane.classList.contains('on')},
     selected:{roster:tabRosterBtn.getAttribute('aria-selected'),meetups:tabMeetBtn.getAttribute('aria-selected'),info:tabInfoBtn.getAttribute('aria-selected')},
-    tabs:rosterEl.querySelectorAll('[role="tab"]').length,legendInInfo:!!infoPane.querySelector('.legend'),directLegendCount:directLegends,
+    tabs:rosterEl.querySelectorAll('[role="tab"]').length,legendInInfo:!!infoPane.querySelector('.legend'),directLegendCount:directLegends,discovery:discoverySnapshot(),
     infoStartsWithCityNode:infoPane.textContent.trim().indexOf('CITY NODE')===0,rosterPaddingBottom:parseFloat(getComputedStyle(rosterList).paddingBottom)||0};
 };
 window.__lqLocationLightState=function(){
-  return LOCATIONS.map(function(L,i){return{i:i,name:L.n,core:L._core.material.color.getHexString(),glow:L._spr.material.color.getHexString(),coreOpacity:L._core.material.opacity,glowOpacity:L._spr.material.opacity,hasRing:!!L._ring,flashing:L._flash===true};});
+  return LOCATIONS.map(function(L,i){return{i:i,id:L.id,name:L.n,found:isLocationFound(i),visible:L._g.visible,hitVisible:L._hit.visible,core:L._core.material.color.getHexString(),glow:L._spr.material.color.getHexString(),coreOpacity:L._core.material.opacity,glowOpacity:L._spr.material.opacity,hasRing:!!L._ring,flashing:L._flash===true};});
 };
 window.__lqSetLocationHover=function(i){
   if(i==null){setHover(null);return null;}i=Number(i);if(!isFinite(i)||i<0||i>=LOCATIONS.length)return false;
+  if(!isLocationFound(i))return false;
   setHover(i);return window.__lqLocationLightState()[i];
+};
+window.__lqDiscoveryState=function(){
+  var s=discoverySnapshot();
+  s.stateVersion=DISCOVERY_VERSION;s.catalogVersion=1;s.combined={total:LOCATIONS.length+MEETUPS.length,found:s.locations.found+s.meetups.found,remaining:s.locations.remaining+s.meetups.remaining};
+  s.terminal={open:terminalEl.classList.contains('open'),focused:document.activeElement===terminalInput};return s;
+};
+window.__lqTerminalState=function(){return{open:terminalEl.classList.contains('open'),focused:document.activeElement===terminalInput,
+  inputValue:terminalInput.value,commandHistoryLength:terminalHistory.length,outputLineCount:terminalLog.children.length,lastCode:terminalLastCode};};
+window.__lqDiscoveryCommand=function(command){initializeTerminalLog();return runDiscoveryCommand(command);};
+window.__lqDiscoveryReset=function(){
+  discoveryState.foundLocationIds={};discoveryState.foundMeetupIds={};
+  try{localStorage.removeItem(DISCOVERY_STORAGE_KEY);}catch(e){discoveryState.storageAvailable=false;discoveryState.storageError=e&&e.message?e.message:'STORAGE UNAVAILABLE';}
+  setHover(null);setMeetHover(null);if(selectedInfra)selectInfra(null);else select(null,false);clearLQSelectionSignal();
+  applyDiscoveryState();terminalLastCode='RESET';return window.__lqDiscoveryState();
+};
+window.__lqDiscoveryAudit=function(){
+  var s=window.__lqDiscoveryState(),locationIds=LOCATIONS.map(function(L){return L.id;}),meetupIds=MEETUPS.map(function(M){return M.id;});
+  var foundLocationRows=Object.keys(rowsByIdx).filter(function(k){return rowsByIdx[k].row.dataset.found==='true';}).length;
+  var foundMeetupRows=meetRowEls.filter(function(row){return row.dataset.found==='true';}).length;
+  var checks={
+    catalogCounts:LOCATIONS.length===61&&MEETUPS.length===9,
+    uniqueLocationIds:locationIds.every(function(id,i){return locationIds.indexOf(id)===i;}),
+    uniqueMeetupIds:meetupIds.every(function(id,i){return meetupIds.indexOf(id)===i;}),
+    catalogErrors:discoveryCatalogErrors.length===0,
+    targetCoverage:LOCATIONS.every(function(L){return L._discoverAliases.length>0;})&&MEETUPS.every(function(M){return M._discoverCityAliases.length>0&&M._discoverCountryAliases.length>0;}),
+    locationAliasesUnambiguous:Object.keys(locationAliasIndex).every(function(key){return locationAliasIndex[key].length===1;}),
+    meetupCityAliasesUnambiguous:Object.keys(meetupCityIndex).every(function(key){return meetupCityIndex[key].length===1;}),
+    countryLevelTargets:LOCATIONS.every(function(L){return L.t!=='country'||L._discoverAliases.indexOf(normalizeDiscoveryText(L.c))>=0;}),
+    requiredSanDiego:(locationAliasIndex['san diego']||[]).length===1&&LOCATIONS[(locationAliasIndex['san diego']||[])[0]].n==='San Diego',
+    requiredFrance:(locationAliasIndex.france||[]).length===1&&LOCATIONS[(locationAliasIndex.france||[])[0]].n==='Paris',
+    requiredJapanMeetup:(meetupCountryIndex.japan||[]).length===1&&MEETUPS[(meetupCountryIndex.japan||[])[0]].n==='Tokyo',
+    unitedStatesNotLocationTarget:!(locationAliasIndex['united states']||[]).length,
+    countConservation:s.locations.found+s.locations.remaining===s.locations.total&&s.meetups.found+s.meetups.remaining===s.meetups.total,
+    locationVisibility:LOCATIONS.every(function(L,i){return L._g.visible===isLocationFound(i)&&L._hit.visible===isLocationFound(i);}),
+    meetupVisibility:MEETUPS.every(function(M,i){return M._ring.visible===isMeetupFound(i)&&M._spr.visible===isMeetupFound(i)&&M._core.visible===isMeetupFound(i)&&M._hit.visible===isMeetupFound(i);}),
+    panelRows:foundLocationRows===s.locations.found&&foundMeetupRows===s.meetups.found,
+    lockedRowsHidden:Object.keys(rowsByIdx).every(function(k){return isLocationFound(Number(k))||rowsByIdx[k].row.style.display==='none';})&&meetRowEls.every(function(row,i){return isMeetupFound(i)||row.style.display==='none';}),
+    lockedCountryHeadsHidden:Object.keys(countryState).every(function(c){return countryState[c].rows.some(function(entry){return isLocationFound(entry.idx);})||countryState[c].head.style.display==='none';}),
+    raycastFoundGuards:raycastAt.toString().indexOf('isLocationFound')>=0&&raycastAt.toString().indexOf('isMeetupFound')>=0,
+    selectionFound:(selectedIdx===null||isLocationFound(selectedIdx))&&(selectedMeet===null||isMeetupFound(selectedMeet)),
+    hoverFound:(hoveredIdx===null||isLocationFound(hoveredIdx))&&(hoveredMeet===null||isMeetupFound(hoveredMeet)),
+    threePanelTabs:rosterEl.querySelectorAll('[role="tab"]').length===3,
+    terminalSeparate:!rosterEl.contains(terminalEl)&&terminalToggle.getAttribute('aria-controls')==='terminal'&&terminalEl.getAttribute('aria-label')==='LQGPS discovery terminal',
+    terminalAccessible:terminalInput.labels&&terminalInput.labels.length===1&&terminalLog.getAttribute('role')==='log'&&terminalLog.getAttribute('aria-live')==='off'&&terminalStatus.getAttribute('aria-live')==='polite',
+    uiCounters:$('tab-roster-n').textContent===s.locations.found+'/'+s.locations.total&&$('tab-meet-n').textContent===s.meetups.found+'/'+s.meetups.total
+  };
+  checks.ok=Object.keys(checks).every(function(k){return k==='ok'||checks[k]===true;});
+  return{ok:checks.ok,checks:checks,diagnostics:{catalogErrors:discoveryCatalogErrors.slice(),state:s}};
 };
 window.__lqSelectionSignalState=function(){
   var owner=selectedIdx!==null?'LQ_LOCATION':(selectedInfra?'INFRASTRUCTURE':(selectedMeet!==null?'MEETUP':'NONE'));
@@ -4956,6 +5469,7 @@ window.__lqWeatherConfig=function(){return{mode:LOCAL_WEATHER_CONFIG.mode,mcpBri
   openMeteoFallback:LOCAL_WEATHER_CONFIG.openMeteoFallback,timeoutMs:LOCAL_WEATHER_CONFIG.timeoutMs,requestSchema:'lq.weather.request.v1',responseSchema:'lq.weather.v2'};};
 window.__lqApplyMockWeather=function(name,payload){
   var i=-1;for(var j=0;j<LOCATIONS.length;j++)if(LOCATIONS[j].n===name){i=j;break;}if(i<0)return false;
+  if(!isLocationFound(i))return false;
   select(i,false);clearWeather();var L=LOCATIONS[i];weatherSelected=L;setIntelClockLocation(L,L.tz,'LQ DIRECTORY');
   try{var d=normalizeBridgeWeather(payload,L),entry={savedAt:Date.now(),data:d};renderWeather(L,entry,'TEST FIXTURE');setWeatherStateFromData(L,d,'READY',0);return{weather:window.__lqWeatherState(),clock:window.__lqIntelClockState(),text:weatherEl.textContent};}
   catch(e){renderWeatherError(L,e.message);weatherState.status='FAILED';weatherState.error=e.message;return false;}
@@ -4964,10 +5478,11 @@ window.__lqTrafficIconState=function(){return{simPlanes:simPlaneIcons.count,live
   simShips:boats._icons.count,liveShips:liveShipIcons.count,planeOpacity:simPlaneIconMat.opacity,
   shipOpacity:boats._iconMat.opacity};};
 window.__lqSelectMeetup=function(name){
-  for(var i=0;i<MEETUPS.length;i++)if(MEETUPS[i].n===name){selectMeet(i,true);return true;}
+  for(var i=0;i<MEETUPS.length;i++)if(MEETUPS[i].n===name){if(!isMeetupFound(i))return false;selectMeet(i,true);return true;}
   return false;
 };
 window.__lqMeetupScreen=function(i){
+  i=Number(i);if(!isFinite(i)||i<0||i>=MEETUPS.length||!isMeetupFound(i))return null;
   var v=new THREE.Vector3().copy(MEETUPS[i]._pos).project(camera);
   var facing=MEETUPS[i]._pos.clone().normalize().dot(camera.position.clone().normalize());
   return{x:(v.x*.5+.5)*window.innerWidth,y:(-v.y*.5+.5)*window.innerHeight,behind:v.z>1||facing<.25};
@@ -4976,7 +5491,7 @@ window.__lqMeetState=function(){
   return{on:meetupsOn,tab:meetupTab,ringOpacity:MEETUPS[0]._ring.material.opacity,
     ringColor:MEETUPS[0]._ring.material.color.getHexString(),
     sprColor:MEETUPS[0]._spr.material.color.getHexString(),
-    selected:selectedMeet,hovered:hoveredMeet};
+    selected:selectedMeet,hovered:hoveredMeet,found:foundMeetupCount(),remaining:MEETUPS.length-foundMeetupCount()};
 };
 window.__lqBusy=function(){return flying;};
 window.__lqSun=function(){var s=subsolarPoint(Date.now());return{lat:s.lat,lng:s.lng,shadingOn:dayNightOn};};
@@ -5034,11 +5549,11 @@ window.__lqClockText=function(){
   return Array.prototype.map.call(clockList.querySelectorAll('li'),function(li){return li.textContent;});
 };
 window.__lqSelect=function(name){
-  for(var i=0;i<LOCATIONS.length;i++)if(LOCATIONS[i].n===name){select(i,true);return true;}
+  for(var i=0;i<LOCATIONS.length;i++)if(LOCATIONS[i].n===name){if(!isLocationFound(i))return false;select(i,true);return true;}
   return false;
 };
 window.__lqScreen=function(name){
-  for(var i=0;i<LOCATIONS.length;i++)if(LOCATIONS[i].n===name)return markerScreen(i);
+  for(var i=0;i<LOCATIONS.length;i++)if(LOCATIONS[i].n===name)return isLocationFound(i)?markerScreen(i):null;
   return null;
 };
 })();
@@ -5189,6 +5704,7 @@ function parseFx(j){
 }
 function refreshFX(){
   if(!S.on)return;
+  if(window.__LQ_ARCADE_MODE__){S.fx.sim=true;S.fx.src='ARCADE';S.fx.at=Date.now();render();return;}
   fetchJSON(fxURL(true)).catch(function(){return fetchJSON(fxURL(false));})
   .then(function(j){S.fx={data:parseFx(j),src:'ECB·FRANKFURTER',at:Date.now(),fails:0,sim:false};render();})
   .catch(function(){S.fx.fails++;if(S.fx.fails>=CFG.maxSoftFails||!S.fx.data)S.fx.sim=true;render();});
@@ -5197,6 +5713,7 @@ function refreshFX(){
 /* ---------- CRYPTO: CoinGecko primary, Binance fallback ---------- */
 function refreshCrypto(){
   if(!S.on)return;
+  if(window.__LQ_ARCADE_MODE__){S.cr.sim=true;S.cr.src='ARCADE';S.cr.at=Date.now();render();return;}
   var ids=CFG.crypto.map(function(C){return C.gecko;}).join(',');
   fetchJSON('https://api.coingecko.com/api/v3/simple/price?ids='+ids+'&vs_currencies=usd&include_24hr_change=true')
   .then(function(j){
@@ -5224,6 +5741,7 @@ function refreshCrypto(){
 /* ---------- optional MCP bridge (lq.fin.snapshot.v1) ---------- */
 function refreshBridge(){
   if(!S.on||!CFG.bridgeUrl)return;
+  if(window.__LQ_ARCADE_MODE__)return;
   fetchJSON(CFG.bridgeUrl)
   .then(function(j){
     if(!j||j.schema!=='lq.fin.snapshot.v1')throw new Error('bad bridge schema');
@@ -5492,6 +6010,7 @@ function fetchHN(){
 }
 function refreshNews(){
   if(!S.on)return;
+  if(window.__LQ_ARCADE_MODE__){S.sim=true;S.src='ARCADE';S.at=Date.now();render();return;}
   fetchJSON(gdeltURL()).then(parseGdelt)
   .then(function(items){S.items=items;S.src='GDELT';S.at=Date.now();S.fails=0;S.sim=false;render();})
   .catch(function(){
@@ -5503,6 +6022,7 @@ function refreshNews(){
 /* ---------- optional bridge (lq.news.snapshot.v1) ---------- */
 function refreshBridge(){
   if(!S.on||!CFG.bridgeUrl)return;
+  if(window.__LQ_ARCADE_MODE__)return;
   fetchJSON(CFG.bridgeUrl).then(function(j){
     if(!j||j.schema!=='lq.news.snapshot.v1'||!Array.isArray(j.items))throw new Error('bad bridge schema');
     var out=j.items.slice(0,CFG.maxItems).map(function(it){
