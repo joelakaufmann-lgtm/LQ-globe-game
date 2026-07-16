@@ -1,0 +1,12 @@
+# OS cruft
+.DS_Store
+Thumbs.db
+
+# Audio tracks are local-only assets (licensing) — drop your own beside
+# index.html to enable LQ Radio; they must never be committed.
+*.mp3
+
+# Editor/tooling
+.vscode/
+.idea/
+node_modules/
