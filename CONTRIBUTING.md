@@ -43,7 +43,8 @@ breaks any of them will be rejected:
    appear in plaintext anywhere in this repository: not in code, comments,
    docs, tests, issues, PR descriptions, or commit messages. The gate
    compares FNV-1a hashes only; keep it that way. Review your diff for
-   accidental leaks before pushing.
+   accidental leaks before pushing. Any post-boot command grammar that
+   overlaps the gate must be assembled at runtime from source-split tokens.
 5. **Privacy.** Member data stays at city granularity — city, country,
    coordinates of the city center, timezone. Never add names or anything
    more precise.
@@ -53,7 +54,8 @@ breaks any of them will be rejected:
    the tab is hidden, never busy-loop reconnects.
 8. **Keyboard map stays coherent.** Check the footer hint line before
    claiming a key; update the hint when you add one.
-   Free keys as of v25: `D`, `S`, `V`, `X`, `Z` (`H` is now the news ticker).
+   Free keys as of v28: `S`, `V`, `X`, `Z` (`D` is the discovery Terminal;
+   `H` is the news ticker).
 
 ## 3. Testing a change
 
@@ -68,7 +70,15 @@ Once past the gate and boot screen, confirm in the console:
 window.__lqV20VisualAudit().ok          // true
 window.__lqV21IntelWeatherAudit().ok    // true
 window.__lqSignalIsolationAudit().ok    // true
+window.__lqDiscoveryAudit().ok          // true (v28)
 ```
+
+Discovery changes must also be tested from empty, partial, and complete
+states. Confirm local persistence across reload, duplicate-command safety,
+found/remaining count conservation, and that locked markers cannot render,
+raycast, hover, select, or leak through Panel filtering. Construct test
+commands at runtime from the out-of-band `LQ_GATE` value; never hard-code a
+gate-overlapping prefix in committed tests.
 
 If your feature adds state, expose a `window.__lq<Feature>State()` debug
 hook in the same style (the financial ticker's `__lqFinTickerState()` is
@@ -168,6 +178,9 @@ news — can feed the globe. See `docs/LQ-MCP-Integration-Guide.md`.
 
 ### UI / general
 
+- [x] **Discovery Terminal and collectible directory progression** — shipped
+      in v28 (`[D]`), with persistent found/remaining state and found-only
+      marker, raycast, selection, and Panel visibility.
 - [ ] Mobile layout pass for the left-HUD stack and ticker.
 - [ ] Optional NOTICE file assembly for downstream redistributors.
 - [ ] Additional (non-spoiling) terminal easter eggs.

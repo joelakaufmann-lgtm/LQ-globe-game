@@ -4,7 +4,8 @@ A single-file, retro-CRT terminal globe that maps the LegalQuants community
 around the world — member-city beacons, meetup sites, world clocks, live
 orbital/air/sea feeds, strategic-infrastructure layers, international court
 seats, an AI-service operability board, LQ Radio, and a live financial
-ticker. Read [WHY.md](WHY.md) for the story behind it.
+ticker. v28 adds a discovery Terminal that turns the directory into a
+collection game. Read [WHY.md](WHY.md) for the story behind it.
 
 Everything runs from one HTML file opened in a browser. No build step, no
 server, no framework, no API keys.
@@ -32,20 +33,26 @@ No spoilers in issues or pull requests, please.
 | Key | Function | Key | Function |
 |---|---|---|---|
 | `SPACE` | Auto-spin | `I` | Infrastructure suite |
-| `R` | Roster panel | `K` | Chokepoints |
-| `C` | World clocks | `P` | Ports / naval bases |
-| `G` | Labels | `A` | Airbases |
-| `M` | LQ Radio | `Y` | Subsea cables |
-| `O` | AI operability | `E` | Grid layer |
-| `U` | Meetup lights | `J` | Court seats |
-| `T` | Traffic | `B` | AI data centers |
-| `N` | Day/night | `Q` | Critical infrastructure |
-| `L` | Live/sim master | `W` | Weather radar |
-| `F` | Financial ticker | `H` | World news ticker |
-| `ESC` | Deselect | | |
+| `R` | Panel | `D` | Discovery Terminal |
+| `C` | World clocks | `K` | Chokepoints |
+| `G` | Labels | `P` | Ports / naval bases |
+| `M` | LQ Radio | `A` | Airbases |
+| `O` | AI operability | `Y` | Subsea cables |
+| `U` | Meetup lights | `E` | Grid layer |
+| `T` | Traffic | `J` | Court seats |
+| `N` | Day/night | `B` | AI data centers |
+| `L` | Live/sim master | `Q` | Critical infrastructure |
+| `F` | Financial ticker | `W` | Weather radar |
+| `H` | World news ticker | `ESC` | Deselect |
 
-Drag to rotate, scroll to zoom, click a beacon for signal intel with local
-time and live weather.
+The globe begins with directory signals waiting to be acquired. Open the
+Discovery Terminal and use `help` to learn its in-game grammar. Successful
+searches reveal beacons or meetup signals and add them to the Panel, whose
+counters show found and remaining entries. Discovery progress persists in
+the browser, while duplicate searches are harmless.
+
+Drag to rotate, scroll to zoom, and click a found beacon for signal intel
+with local time and live weather.
 
 ## Live data feeds
 
@@ -151,7 +158,7 @@ gitignored so they stay local.
 
 | Path | What it is |
 |---|---|
-| `index.html` | The globe (v27-based game build) — all CSS/JS inline |
+| `index.html` | The globe (v28-based game build) — all CSS/JS inline |
 | `legalquants-arcgis-topo-v13.js` | Topographic/geography companion data |
 | `legalquants-infra-v14.js` | Infrastructure-layer companion data |
 | `legalquants-worldgrid-v25.js` | World grid: curated corridors + GTD cross-border links |
@@ -163,15 +170,17 @@ gitignored so they stay local.
 
 Member locations are city-level only — name of city, country, coordinates
 of the city center, and timezone. No personal names, addresses, or any
-other identifying information appear in the data or the code.
+other identifying information appear in the data or the code. The local
+discovery save contains only stable signal IDs and no personal information.
 
 ## Integration/debug hooks
 
 The build exposes `window.__lq*` functions for automated checks, including
 `__lqV20VisualAudit()`, `__lqV21IntelWeatherAudit()`,
 `__lqSignalIsolationAudit()`, `__lqPanelState()`, `__lqWeatherState()`, and
-`__lqFinTickerState()`. All audits must return `ok: true` before a change
-is accepted — see CONTRIBUTING.md.
+`__lqFinTickerState()`. v28 adds `__lqDiscoveryState()`,
+`__lqTerminalState()`, and `__lqDiscoveryAudit()`. All audits must return
+`ok: true` before a change is accepted — see CONTRIBUTING.md.
 
 ## Third-party data attributions
 

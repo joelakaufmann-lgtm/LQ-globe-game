@@ -6,7 +6,7 @@ The LegalQuants are scattered across the planet — dozens of cities, more
 than two dozen countries, most of a day's worth of time zones. This project
 began as a simple question asked out loud: *where in the world are the
 LegalQuants?* The globe is the answer. One file, one green phosphor screen,
-every member city burning as a beacon.
+every member signal waiting to be acquired.
 
 ## The longer version
 
@@ -17,12 +17,13 @@ by timezone math — "she's twelve hours ahead," "he's just waking up." The
 community was everywhere and therefore, visually, nowhere.
 
 This project is an effort to fix that: to take the roster and make it a
-*place*. Spin the globe and the community stops being an abstraction — you
-can see the cluster over Europe, the spine of beacons down the American
-West, the lone signal in Montevideo, the sunrise line crossing Seoul while
-Reno sleeps. The world clock panel, the local-time-and-weather intel card on
-every beacon, the meetup markers — all of it exists to make the distances
-real and the togetherness realer.
+*place*. Search for signals and spin the globe; as the directory comes
+online, the community stops being an abstraction. The cluster over Europe,
+the spine of beacons down the American West, the lone signal in Montevideo,
+the sunrise line crossing Seoul while Reno sleeps — each becomes something
+you found. The world clock panel, the local-time-and-weather intel card on
+every acquired beacon, and the meetup markers all exist to make the
+distances real and the togetherness realer.
 
 The rest of the globe grew from the same impulse. If you're going to look at
 the world your community lives on, you may as well see the world as it
@@ -48,6 +49,11 @@ newcomers can earn it at the terminal (it plays fair — try `help`, and pay
 attention to what the page calls itself). Publishing the answer would spoil
 the one ritual the project has, so it is written down nowhere in this
 repository. No spoilers.
+
+Once inside, the `[D]` Terminal changes roles: it becomes a field console
+for acquiring directory and meetup signals. The Panel records what has been
+found and what remains. The front-door handshake stays a one-time ritual;
+the post-boot Terminal turns the map itself into the longer game.
 
 ## Design principles
 
