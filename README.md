@@ -146,6 +146,12 @@ pattern, which is what makes the file trustworthy years from now:
   `legalquants-*.js` companions together, open `index.html`.
 - **GitHub Pages:** Settings → Pages → deploy from the default branch; the
   site serves `index.html` at the root.
+- **QuantsArcade cartridge:** open `index.html?arcade=1`. Arcade mode keeps
+  the discovery game and deterministic simulations local, disables the
+  optional live-data uplinks and local-only audio, and installs a restrictive
+  browser policy that blocks third-party requests. It also implements the
+  `lqai:init`, `lqai:mute`, and `lq-globe-game:ready` cabinet messages described
+  in [`lqai.plugin.json`](lqai.plugin.json).
 
 Audio note: the LQ Radio stations and boot theme look for MP3 tracks beside
 the HTML (`BIANCA.mp3`, `mixkit-*.mp3`). Those tracks are not distributed in
@@ -159,6 +165,7 @@ gitignored so they stay local.
 | Path | What it is |
 |---|---|
 | `index.html` | The globe (v28-based game build) — all CSS/JS inline |
+| `lqai.plugin.json` | QuantsArcade cartridge metadata and cabinet message contract |
 | `legalquants-arcgis-topo-v13.js` | Topographic/geography companion data |
 | `legalquants-infra-v14.js` | Infrastructure-layer companion data |
 | `legalquants-worldgrid-v25.js` | World grid: curated corridors + GTD cross-border links |

@@ -4,6 +4,29 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>WHERE IN THE WORLD ARE THE LEGALQUANTS?</title>
+<script>
+/* The QuantsArcade cartridge uses ?arcade=1. Install the offline policy
+   before any game resources are parsed so the cabinet never contacts a
+   third-party endpoint; the standalone release keeps its optional live feeds. */
+(function(){
+  'use strict';
+  var arcade=false;
+  try{arcade=new URLSearchParams(window.location.search).get('arcade')==='1';}catch(e){}
+  window.__LQ_ARCADE_MODE__=arcade;
+  if(!arcade)return;
+  var nativeFetch=window.fetch;
+  if(nativeFetch)window.fetch=function(input,init){
+    var raw=typeof input==='string'?input:(input&&input.url)||'',target;
+    try{target=new URL(raw,window.location.href);}catch(e){return Promise.reject(new TypeError('ARCADE OFFLINE MODE'));}
+    if(target.origin!==window.location.origin)return Promise.reject(new TypeError('ARCADE OFFLINE MODE'));
+    return nativeFetch.call(window,input,init);
+  };
+  var policy=document.createElement('meta');
+  policy.httpEquiv='Content-Security-Policy';
+  policy.content="default-src 'self' data: blob:; connect-src 'none'; img-src 'self' data: blob:; media-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'";
+  document.head.appendChild(policy);
+})();
+</script>
 <!--
   LegalQuants Globe v28 — GAME EDITION for public release (16 Jul 2026).
   The pre-boot terminal is part of the game: the entry phrase is
@@ -768,7 +791,7 @@ a.news-item:hover .nttl,a.news-item:focus-visible .nttl{color:#eafff0;outline:no
 
   <header id="hud-top">
     <h1>&gt; WHERE IN THE WORLD ARE THE LEGALQUANTS?<span class="cursor">&#9608;</span></h1>
-    <div id="stats">[ LQ GLOBAL SIGNAL MAP ]&nbsp; <span id="st-loc" class="lit">--/--</span> BEACONS FOUND &middot; <span id="st-cty" class="lit">--/--</span> COUNTRIES ACTIVE &middot; STATUS: <span class="lit" id="st-health">UPLINKING</span></div>
+    <div id="stats">[ LQ GLOBAL SIGNAL MAP ]&nbsp; <span id="st-loc" class="lit">--/--</span> BEACONS FOUND &middot; <span id="st-cty" class="lit">--/--</span> COUNTRIES ACTIVE &middot; STATUS: <span class="lit" id="st-health">UPLINKING</span><span id="arcade-member" hidden> &middot; OPERATOR: <span class="lit" id="arcade-member-name"></span></span></div>
     <div id="feed-status" aria-label="Live data feed status">
       <button class="feed-chip" id="feed-iss" data-feed="iss" data-mode="CONNECTING" title="Click to switch the ISS layer between live data and simulation">ISS: CONNECTING</button>
       <button class="feed-chip" id="feed-air" data-feed="air" data-mode="SIM" title="OpenSky requires a CORS-enabled relay. Configure the endpoint with #air=relay:URL; click to toggle.">AIR: SIM</button>
@@ -848,8 +871,8 @@ a.news-item:hover .nttl,a.news-item:focus-visible .nttl{color:#eafff0;outline:no
         <input id="radio-seek" type="range" min="0" max="1000" value="0" aria-label="Radio track position">
         <div class="radio-row"><span id="radio-time">00:00 / 08:10</span><label class="radio-vol">VOL <input id="radio-volume" type="range" min="0" max="1" step="0.05" value="0.35" aria-label="Radio volume"></label></div>
       </div>
-      <audio id="radio-audio" src="BIANCA.mp3" preload="metadata" loop></audio>
-      <audio id="boot-audio" src="mixkit-sci-fi-score-464.mp3" preload="auto" loop aria-hidden="true"></audio>
+      <audio id="radio-audio" preload="none" loop></audio>
+      <audio id="boot-audio" data-src="mixkit-sci-fi-score-464.mp3" preload="none" loop aria-hidden="true"></audio>
     </section>
 
     <section id="ai-status-panel" aria-label="AI service operability">
@@ -1015,6 +1038,10 @@ var AI_STATUS_CONFIG={googleRelay:''};
   }
   if(p.has('aistatus'))AI_STATUS_CONFIG.googleRelay=relayValue(p.get('aistatus'));
 })();
+if(window.__LQ_ARCADE_MODE__){
+  LIVE.iss.enabled=false;LIVE.air.enabled=false;LIVE.air.relayUrl='';LIVE.sea.enabled=false;LIVE.sea.relayUrl='';
+  AI_STATUS_CONFIG.googleRelay='';WEATHER_RADAR_CONFIG.endpoint='';WEATHER_RADAR_CONFIG.mode='SIM';
+}
 var SAT_COUNT=15;
 
 /* Great-circle air routes between major hubs (approx. airport coords). */
@@ -1190,7 +1217,41 @@ var LOCATIONS=[
 var $=function(id){return document.getElementById(id)};
 var bootEl=$('boot'), bootText=$('boot-text');
 var reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-var mainReady=false;
+var mainReady=false,ARCADE_MODE=!!window.__LQ_ARCADE_MODE__,arcadePlayerName='',arcadeReadySent=false;
+
+/* ---------- QuantsArcade cabinet bridge ---------- */
+function postArcadeMessage(type,payload){
+  if(window.parent===window)return false;
+  try{window.parent.postMessage({source:'lq-globe-game',type:type,payload:payload||{}},'*');return true;}catch(e){return false;}
+}
+function setArcadePlayerName(value){
+  var name=String(value==null?'':value).replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,24);
+  arcadePlayerName=name;
+  var wrap=$('arcade-member'),label=$('arcade-member-name');
+  if(label)label.textContent=name.toUpperCase();
+  if(wrap)wrap.hidden=!name;
+  return name;
+}
+function setArcadeMuted(muted){
+  muted=!!muted;window.__LQ_CABINET_MUTED__=muted;
+  ['boot-audio','radio-audio'].forEach(function(id){var audio=$(id);if(audio)audio.muted=muted;});
+  if(muted&&typeof radioNoiseSource!=='undefined'&&radioNoiseSource){try{radioNoiseSource.stop();}catch(e){}radioNoiseSource=null;}
+  if(muted&&typeof radioAudioContext!=='undefined'&&radioAudioContext&&radioAudioContext.state==='running'){try{radioAudioContext.suspend();}catch(e2){}}
+  return muted;
+}
+function announceArcadeReady(){
+  if(arcadeReadySent)return false;arcadeReadySent=true;
+  return postArcadeMessage('lq-globe-game:ready',{version:'28.0.0',arcadeMode:ARCADE_MODE});
+}
+window.addEventListener('message',function(event){
+  if(window.parent!==window&&event.source!==window.parent)return;
+  var data=event.data&&typeof event.data==='object'?event.data:{};
+  if(data.type==='lqai:init'&&data.payload)setArcadePlayerName(data.payload.playerName);
+  if(data.type==='lqai:mute'){
+    var muted=data.payload&&typeof data.payload.muted==='boolean'?data.payload.muted:true;
+    setArcadeMuted(muted);
+  }
+});
 
 /* ---------- v28 discovery catalog + persistent state ---------- */
 var DISCOVERY_VERSION=1,DISCOVERY_STORAGE_KEY='lq-globe.discovery.v1';
@@ -2960,6 +3021,7 @@ function pollFeed(k){
 }
 function setFeedEnabled(k,on,reason){
   var F=FEEDS[k];clearFeedTimer(F);cancelFeedRequest(F);F.enabled=on;F.failures=0;
+  if(ARCADE_MODE&&on){F.enabled=false;setFeedMode(k,'SIM','ARCADE OFFLINE');return;}
   if(!on){setFeedMode(k,'SIM',reason||'MANUAL');return;}
   if(k==='air'&&!LIVE.air.relayUrl){F.enabled=false;setFeedMode(k,'SIM','RELAY REQUIRED');return;}
   if(k==='sea'&&!LIVE.sea.relayUrl){F.enabled=false;setFeedMode(k,'SIM','RELAY REQUIRED');return;}
@@ -3221,6 +3283,7 @@ function setBootSoundState(mode,label){
   bootSound.setAttribute('aria-pressed',mode==='PLAYING'?'true':'false');
 }
 function startBootTheme(){
+  if(ARCADE_MODE){setBootSoundState('OFF','ARCADE OFFLINE');return Promise.resolve(false);}
   if(!bootAudio||mainReady||bootAudioOptOut||bootEl.classList.contains('fatal'))return Promise.resolve(false);
   if(bootAudioFadeTimer){clearInterval(bootAudioFadeTimer);bootAudioFadeTimer=null;}
   var generation=++bootAudioGeneration;bootAudio.volume=.16;setBootSoundState('STARTING','STARTING');
@@ -3246,6 +3309,8 @@ if(bootSound)bootSound.addEventListener('click',function(){
   else{bootAudioOptOut=false;startBootTheme();}
 });
 if(bootAudio){
+  if(!ARCADE_MODE){bootAudio.src=bootAudio.getAttribute('data-src')||'';bootAudio.preload='auto';}
+  else{bootAudio.removeAttribute('src');bootAudio.preload='none';bootAudioOptOut=true;setBootSoundState('OFF','ARCADE OFFLINE');}
   bootAudio.addEventListener('play',function(){setBootSoundState('PLAYING','PLAYING');});
   bootAudio.addEventListener('error',function(){setBootSoundState('ERROR','FILE ERROR');});
   setTimeout(startBootTheme,0);
@@ -3263,7 +3328,7 @@ var RADIO_TRACKS=[
 ];
 var radioSeeking=false,radioPlayGeneration=0,radioTrackIndex=0,radioBaseVolume=.35,radioTuning=false,radioTuneGeneration=0,radioNoiseSource=null,radioAudioContext=null;
 function activeRadioTrack(){return RADIO_TRACKS[radioTrackIndex];}
-function applyRadioVolume(){radioAudio.volume=Math.max(0,Math.min(1,radioBaseVolume*activeRadioTrack().gain));}
+function applyRadioVolume(){radioAudio.volume=ARCADE_MODE?0:Math.max(0,Math.min(1,radioBaseVolume*activeRadioTrack().gain));}
 function audioClock(seconds){
   if(!isFinite(seconds)||seconds<0)seconds=0;
   var m=Math.floor(seconds/60),s=Math.floor(seconds%60);
@@ -3283,6 +3348,7 @@ function setRadioVisual(on,message){
   radioStatus.textContent=message||(on?'ON AIR · '+track.name+' · LOOP':'STANDBY · PRESS M TO ARM');
 }
 function playTuningStatic(){
+  if(ARCADE_MODE)return false;
   try{
     var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;
     radioAudioContext=radioAudioContext||new AC();if(radioAudioContext.state==='suspended')radioAudioContext.resume();
@@ -3296,6 +3362,7 @@ function playTuningStatic(){
 }
 function playRadio(silentTune){
   var track=activeRadioTrack();
+  if(ARCADE_MODE){setRadioVisual(false,'ARCADE OFFLINE · AUDIO DISABLED');return;}
   stopBootTheme(false);
   var generation=++radioPlayGeneration;
   if(!silentTune)setRadioVisual(false,'TUNING '+track.frequency+' MHZ · CARRIER LOCK...');
@@ -3316,9 +3383,12 @@ function setRadioTrack(index,continuePlaying,userInitiated){
   if(!isFinite(index)||index<0||index>=RADIO_TRACKS.length||index%1)return false;
   var tuneGeneration=++radioTuneGeneration;radioTuning=!!userInitiated;radioPlayGeneration++;radioAudio.pause();radioTrackIndex=index;
   var track=activeRadioTrack();
-  radioStation.value=String(index);radioAudio.src=track.file;radioAudio.load();
+  radioStation.value=String(index);
+  if(ARCADE_MODE){radioAudio.removeAttribute('src');radioAudio.load();}
+  else{radioAudio.src=track.file;radioAudio.load();}
   radioSeek.value=0;radioFrequency.textContent=track.frequency;radioTrack.textContent='NOW TUNED: '+track.frequency+' MHZ · '+track.name;applyRadioVolume();updateRadioTime();
   try{localStorage.setItem('lq-radio-track',track.id);}catch(e){}
+  if(ARCADE_MODE){radioTuning=false;setRadioVisual(false,'ARCADE OFFLINE · AUDIO DISABLED');return true;}
   if(userInitiated){
     if(continuePlaying){radioAudio.volume=0;playRadio(true);}
     playTuningStatic();setRadioVisual(false,'TUNING '+track.frequency+' MHZ · RF STATIC...');
@@ -3574,12 +3644,17 @@ function renderAIStatus(){
 }
 function aiSchedulePoll(delay){
   clearTimeout(aiStatusTimer);
+  if(ARCADE_MODE)return;
   if(document.hidden)return;
   aiStatusTimer=setTimeout(function(){refreshAIStatus(false);},Math.max(1000,delay||AI_STATUS_POLL_MS));
 }
 function refreshAIStatus(manual){
   if(aiStatusPollActive)return Promise.resolve(false);
   clearTimeout(aiStatusTimer);
+  if(ARCADE_MODE){
+    AI_STATUS_PROVIDERS.forEach(function(P){aiProviderState[P.id]={id:P.id,status:'unverified',label:'ARCADE SIM',detail:'LIVE STATUS DISABLED',checkedAt:Date.now(),sourceUpdatedAt:null,incidentUrl:null,error:'ARCADE OFFLINE MODE',live:false};});
+    aiStatusLastPoll=Date.now();aiStatusPollActive=false;aiStatusRefresh.disabled=false;renderAIStatus();return Promise.resolve(true);
+  }
   if(typeof fetch!=='function'){
     AI_STATUS_PROVIDERS.forEach(function(P){if(P.type!=='google'||P.relay)aiProviderState[P.id]={id:P.id,status:'unverified',label:'NO FETCH',detail:null,checkedAt:Date.now(),sourceUpdatedAt:null,incidentUrl:null,error:'FETCH API UNAVAILABLE',live:true};});
     aiStatusLastPoll=Date.now();renderAIStatus();aiSchedulePoll(AI_STATUS_POLL_MS);return Promise.resolve(false);
@@ -3856,6 +3931,11 @@ function setWeatherStateFromData(L,d,status,age){
 }
 function loadWeather(L){
   clearWeather();weatherSelected=L;var generation=weatherGeneration,key=weatherKey(L),cached=readWeatherCache(key);
+  if(ARCADE_MODE){
+    weatherEl.className='';weatherEl.textContent='ARCADE OFFLINE MODE · LIVE WEATHER DISABLED';
+    weatherState={status:'SIM',location:L.n,source:'ARCADE',adapter:'OFFLINE',upstream:null,ageMs:null,error:null,fallbackUsed:true,timeZone:L.tz,observedAt:null,dualUnits:true,bridgeConfigured:false};
+    return;
+  }
   var age=cached?Date.now()-cached.savedAt:Infinity;
   var cachedAdapter=cached&&cached.data&&cached.data._lq&&cached.data._lq.adapter;
   var freshLimit=LOCAL_WEATHER_CONFIG.mcpBridgeUrl&&cachedAdapter!=='WEATHER_MCP_BRIDGE'?2*60*1000:WEATHER_FRESH;
@@ -4782,7 +4862,7 @@ window.__lqPrebootActive=function(){return !prebootSolved;};
   }
   function finish(){
     if(done||bootEl.classList.contains('fatal'))return;done=true;clearInterval(timer);
-    bootText.textContent=lines.join('\n');bootText.scrollTop=bootText.scrollHeight;codeText.textContent=codeLines.slice(-18).join('\n');updateScope(12);showProgress(lines.length);bootEl.setAttribute('aria-busy','false');mainReady=true;armRockets(performance.now());stopBootTheme(true);
+    bootText.textContent=lines.join('\n');bootText.scrollTop=bootText.scrollHeight;codeText.textContent=codeLines.slice(-18).join('\n');updateScope(12);showProgress(lines.length);bootEl.setAttribute('aria-busy','false');mainReady=true;armRockets(performance.now());stopBootTheme(true);announceArcadeReady();
     if(typeof document!=='undefined'&&(document.activeElement===bootEl||document.activeElement===bootAction||document.activeElement===bootSound)){
       try{sceneEl.focus({preventScroll:true});}catch(e){sceneEl.focus();}
     }
@@ -5078,7 +5158,7 @@ window.__LQ_STATS={version:'28.0',builder:'builder-142',locations:LOCATIONS.leng
   riverDots:riverDots,lakeDots:lakeDots,coastSegs:coastSegs,borderSegs:borderSegs,
   riverSegs:riverSegs,lakeSegs:lakeSegs,labels:GEO_LABELS.length,clocks:CLOCKS.length,
   meetups:MEETUPS.length,sats:SAT_COUNT,iss:true,planes:PLANE_COUNT,boats:BOAT_COUNT,
-  panelTabs:3,infoPanel:true,discoveryTerminal:true,discoveryVersion:DISCOVERY_VERSION,lqLocationLights:'PURE GREEN FLASHING · LQ LOCATIONS ONLY',lqLocationPingRings:0,
+  panelTabs:3,infoPanel:true,discoveryTerminal:true,discoveryVersion:DISCOVERY_VERSION,arcadeMode:ARCADE_MODE,lqLocationLights:'PURE GREEN FLASHING · LQ LOCATIONS ONLY',lqLocationPingRings:0,
   lqSelectionSignal:'GREEN · LQ SELECTION ONLY',nonLQGreenTerrainPulses:terrainPulseMats.length,
   liveAirCap:LIVE.air.maxItems,liveSeaCap:LIVE.sea.maxItems,planeIcons:true,shipIcons:true,
   planeIconScale:PLANE_ICON_SCALE,shipIconScale:SHIP_ICON_SCALE,weather:'WEATHER MCP BRIDGE READY / OPEN-METEO DIRECT FALLBACK',weatherDualUnits:'CELSIUS + FAHRENHEIT',
@@ -5095,6 +5175,7 @@ window.__LQ_STATS={version:'28.0',builder:'builder-142',locations:LOCATIONS.leng
   criticalSites:CRITICAL_SITES.length,powerSites:POWER_PLANTS.length,globalTransmissionLines:GLOBAL_TRANSMISSION_LINES.length,globalTransmissionVerts:infraGlobalRouteVertexCount,
   weatherRadar:'PROCEDURAL SIM / LIVE ADAPTER PLACEHOLDER',aiStatusProviders:AI_STATUS_PROVIDERS.length,
   aiStatusPollMs:AI_STATUS_POLL_MS,aiStatusAltSource:'AIDOWN.IO AGGREGATE',googleAIStatus:AI_STATUS_CONFIG.googleRelay?'RELAY':'AIDOWN ALT / SNAPSHOT FALLBACK'};
+window.__lqArcadeState=function(){return{arcadeMode:ARCADE_MODE,playerName:arcadePlayerName,ready:mainReady,readySent:arcadeReadySent,muted:!!window.__LQ_CABINET_MUTED__,externalRequestsAllowed:!ARCADE_MODE};};
 window.__lqFeedState=function(){
   var out={};['iss','air','sea'].forEach(function(k){var F=FEEDS[k];out[k]={enabled:F.enabled,mode:F.mode,
     count:F.count,lastSuccess:F.lastSuccess,lastData:F.lastData,failures:F.failures,reason:F.reason};});
@@ -5623,6 +5704,7 @@ function parseFx(j){
 }
 function refreshFX(){
   if(!S.on)return;
+  if(window.__LQ_ARCADE_MODE__){S.fx.sim=true;S.fx.src='ARCADE';S.fx.at=Date.now();render();return;}
   fetchJSON(fxURL(true)).catch(function(){return fetchJSON(fxURL(false));})
   .then(function(j){S.fx={data:parseFx(j),src:'ECB·FRANKFURTER',at:Date.now(),fails:0,sim:false};render();})
   .catch(function(){S.fx.fails++;if(S.fx.fails>=CFG.maxSoftFails||!S.fx.data)S.fx.sim=true;render();});
@@ -5631,6 +5713,7 @@ function refreshFX(){
 /* ---------- CRYPTO: CoinGecko primary, Binance fallback ---------- */
 function refreshCrypto(){
   if(!S.on)return;
+  if(window.__LQ_ARCADE_MODE__){S.cr.sim=true;S.cr.src='ARCADE';S.cr.at=Date.now();render();return;}
   var ids=CFG.crypto.map(function(C){return C.gecko;}).join(',');
   fetchJSON('https://api.coingecko.com/api/v3/simple/price?ids='+ids+'&vs_currencies=usd&include_24hr_change=true')
   .then(function(j){
@@ -5658,6 +5741,7 @@ function refreshCrypto(){
 /* ---------- optional MCP bridge (lq.fin.snapshot.v1) ---------- */
 function refreshBridge(){
   if(!S.on||!CFG.bridgeUrl)return;
+  if(window.__LQ_ARCADE_MODE__)return;
   fetchJSON(CFG.bridgeUrl)
   .then(function(j){
     if(!j||j.schema!=='lq.fin.snapshot.v1')throw new Error('bad bridge schema');
@@ -5926,6 +6010,7 @@ function fetchHN(){
 }
 function refreshNews(){
   if(!S.on)return;
+  if(window.__LQ_ARCADE_MODE__){S.sim=true;S.src='ARCADE';S.at=Date.now();render();return;}
   fetchJSON(gdeltURL()).then(parseGdelt)
   .then(function(items){S.items=items;S.src='GDELT';S.at=Date.now();S.fails=0;S.sim=false;render();})
   .catch(function(){
@@ -5937,6 +6022,7 @@ function refreshNews(){
 /* ---------- optional bridge (lq.news.snapshot.v1) ---------- */
 function refreshBridge(){
   if(!S.on||!CFG.bridgeUrl)return;
+  if(window.__LQ_ARCADE_MODE__)return;
   fetchJSON(CFG.bridgeUrl).then(function(j){
     if(!j||j.schema!=='lq.news.snapshot.v1'||!Array.isArray(j.items))throw new Error('bad bridge schema');
     var out=j.items.slice(0,CFG.maxItems).map(function(it){
